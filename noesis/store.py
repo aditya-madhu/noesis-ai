@@ -1,0 +1,53 @@
+import json
+import os
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+from uuid import uuid4
+
+
+class Store:
+    def __init__(self, folder=None):
+        base = Path(folder or os.getenv("NOESIS_DATA") or Path.home() / ".noesis")
+        base.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.path = base / "workspace.db"
+        with closing(self.connect()) as db, db:
+            db.execute("""CREATE TABLE IF NOT EXISTS runs (
+                id TEXT PRIMARY KEY, question TEXT NOT NULL, mode TEXT NOT NULL,
+                created TEXT DEFAULT CURRENT_TIMESTAMP, status TEXT NOT NULL,
+                events TEXT NOT NULL DEFAULT '[]', result TEXT NOT NULL DEFAULT '{}')""")
+            db.execute("UPDATE runs SET status='interrupted' WHERE status='running'")
+
+    def connect(self):
+        db = sqlite3.connect(self.path)
+        db.row_factory = sqlite3.Row
+        return db
+
+    def create(self, question, mode):
+        key = uuid4().hex
+        with closing(self.connect()) as db, db:
+            db.execute("INSERT INTO runs(id,question,mode,status) VALUES(?,?,?,'running')",
+                       (key, question, mode))
+        return key
+
+    def event(self, key, message):
+        with closing(self.connect()) as db, db:
+            db.execute("UPDATE runs SET events=json_insert(events,'$[#]',?) WHERE id=? AND status='running'",
+                       (message, key))
+
+    def finish(self, key, status, result):
+        with closing(self.connect()) as db, db:
+            db.execute("UPDATE runs SET status=?,result=? WHERE id=? AND status='running'",
+                       (status, json.dumps(result), key))
+
+    def list(self):
+        with closing(self.connect()) as db:
+            return [dict(row) for row in db.execute(
+                "SELECT id,question,mode,created,status FROM runs ORDER BY rowid DESC LIMIT 100")]
+
+    def get(self, key):
+        with closing(self.connect()) as db:
+            row = db.execute("SELECT * FROM runs WHERE id=?", (key,)).fetchone()
+        if row:
+            return dict(dict(row), events=json.loads(row["events"]), result=json.loads(row["result"]))
+
