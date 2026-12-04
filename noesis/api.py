@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
@@ -44,11 +45,15 @@ async def local_models():
 
 def markdown(run):
     r = run["result"]
-    lines = ["# " + run["question"], "", "## Findings"]
-    lines.extend(f"- {c['claim']} [S{c['id']}]" for c in r.get("claims", []))
+    def safe(text):
+        # Escape Markdown punctuation and collapse newlines in untrusted source fields.
+        return re.sub(r"([^\w\s])", r"\\\1", " ".join(text.split()))
+
+    lines = ["# " + safe(run["question"]), "", "## Findings"]
+    lines.extend(f"- {safe(c['claim'])} [S{c['id']}]" for c in r.get("claims", []))
     lines.extend(["", "## Evidence"])
     for e in r.get("evidence", []):
-        lines.extend([f"### [S{e['id']}] {e['title']}", "", "> " + e["quote"], e["url"], ""])
+        lines.extend([f"### [S{e['id']}] {safe(e['title'])}", "", "> " + safe(e["quote"]), safe(e["url"]), ""])
     lines.extend(["## Limitations", *r.get("gaps", [])])
     return "\n".join(lines)
 
@@ -125,7 +130,7 @@ def create_app(folder=None):
                         raise ValueError("Local model weights could not be verified")
                 with tracing_context(enabled=False):
                     graph = workflow(lambda event: store.event(key, event))
-                    state = await graph.ainvoke(inquiry.model_dump(), {"recursion_limit": 6})
+                    state = await graph.ainvoke(inquiry.model_dump(), {"recursion_limit": 8})
                 store.finish(key, "complete", {k: state[k] for k in ("claims", "evidence", "gaps")})
         except asyncio.CancelledError:
             store.finish(key, "cancelled", {})

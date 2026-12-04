@@ -30,7 +30,7 @@ def source(title, body, url):
 
 
 async def crossref(q):
-    data = json.loads(await fetch("https://api.crossref.org/works", {"query": q, "rows": 5}))
+    data = json.loads(await fetch("https://api.crossref.org/works", {"query": q, "rows": 5, "filter": "has-abstract:true"}))
     return [source(i["title"][0], i["abstract"], "https://doi.org/" + quote(i["DOI"], safe="/"))
             for i in data["message"]["items"] if i.get("abstract") and i.get("title")]
 
@@ -51,7 +51,7 @@ async def arxiv(q):
             for e in root.findall("{*}entry")]
 
 
-async def synthesis(question, evidence, model):
+async def synthesis(question, evidence, model, revision=False):
     payload = {"model": model, "stream": False, "format": "json", "think": False,
                "options": {"num_ctx": 4096, "num_predict": 650, "temperature": 0},
                "messages": [{"role": "system", "content":
@@ -59,6 +59,10 @@ async def synthesis(question, evidence, model):
                    'Return JSON {"claims":[{"claim":"one supported statement","id":1,"quote":"exact excerpt"}]}. '
                    'Use only supplied evidence. If insufficient, return an empty claims array.'},
                    {"role": "user", "content": json.dumps({"question": question, "evidence": evidence})}]}
+    if revision:
+        payload["messages"][0]["content"] += (
+            " The previous draft failed quotation validation. Revise using only exact contiguous "
+            "quotations from the referenced excerpt. Drop unsupported statements.")
     data = json.loads(await fetch("http://127.0.0.1:11434/api/chat", payload=payload))
     return json.loads(data["message"]["content"]).get("claims", [])
 

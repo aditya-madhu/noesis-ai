@@ -55,6 +55,7 @@ class State(TypedDict, total=False):
     sources: list
     evidence: list
     claims: list
+    rounds: int
     gaps: list
 
 
@@ -81,7 +82,7 @@ def workflow(log):
                     log(f"{name} returned {len(result)} abstracts")
             if all(isinstance(r, Exception) for r in results):
                 raise RuntimeError("All academic providers failed. Check network connectivity.")
-        return {"sources": sources, "gaps": gaps}
+        return {"sources": sources, "gaps": gaps, "rounds": 1}
 
     async def retrieve(s):
         evidence = rank(s["question"], s["sources"])
@@ -91,6 +92,23 @@ def workflow(log):
             gaps.append("No passage matched the question. Add evidence or change the search terms.")
         return {"evidence": evidence, "gaps": gaps}
 
+    def next_stage(s):
+        if s["mode"] == "academic" and len(s["evidence"]) < 2 and s["rounds"] == 1:
+            return "expand"
+        return "write"
+
+    async def expand(s):
+        keywords = sorted(terms(s["question"]), key=lambda word: (-len(word), word))[:3]
+        gaps = [g for g in s["gaps"] if not g.startswith("No passage matched")]
+        log("Gap detector requested one broader academic search")
+        extra = []
+        if keywords:
+            try:
+                extra = await providers.crossref(" ".join(keywords))
+            except Exception as exc:
+                gaps.append("Additional Crossref search unavailable (" + type(exc).__name__ + ")")
+        return {"rounds": 2, "sources": s["sources"] + extra, "gaps": gaps}
+
     async def write(s):
         claims = []
         gaps = list(s["gaps"])
@@ -98,6 +116,10 @@ def workflow(log):
             log("Writer requested local Ollama synthesis")
             proposed = await providers.synthesis(s["question"], s["evidence"], s["model"])
             claims = validate(proposed, s["evidence"])
+            if isinstance(proposed, list) and proposed and len(claims) < len(proposed):
+                log("Critic requested one revision for unsupported citations")
+                revised = await providers.synthesis(s["question"], s["evidence"], s["model"], revision=True)
+                claims = validate(revised, s["evidence"]) or claims
             if not claims:
                 gaps.append("The writer returned no claims with valid quotations.")
             elif len(claims) < len(proposed):
@@ -106,9 +128,10 @@ def workflow(log):
         return {"claims": claims, "gaps": gaps}
 
     graph = StateGraph(State)
-    for name, fn in (("discover", discover), ("retrieve", retrieve), ("write", write)):
+    for name, fn in (("discover", discover), ("retrieve", retrieve), ("expand", expand), ("write", write)):
         graph.add_node(name, fn)
-    for left, right in ((START, "discover"), ("discover", "retrieve"), ("retrieve", "write"), ("write", END)):
+    for left, right in ((START, "discover"), ("discover", "retrieve"), ("expand", "retrieve"), ("write", END)):
         graph.add_edge(left, right)
+    graph.add_conditional_edges("retrieve", next_stage, {"expand": "expand", "write": "write"})
     return graph.compile()
 
