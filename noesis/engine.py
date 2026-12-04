@@ -4,7 +4,7 @@ from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from . import providers
+from . import providers, web
 
 STOP = set("a an the of in for how what why which is are and do does to on with from can about".split())
 
@@ -62,7 +62,14 @@ def workflow(log):
     async def discover(s):
         sources = list(s["sources"])
         gaps = []
-        log("Planner selected " + ("three academic indexes" if s["mode"] == "academic" else "local documents"))
+        plans = {"academic": "three academic indexes", "local": "local documents", "web": "local SearXNG search"}
+        log("Planner selected " + plans[s["mode"]])
+        if s["mode"] == "web":
+            pages, skipped = await web.search(s["question"])
+            sources.extend(pages)
+            log(f"Web reader extracted {len(pages)} pages")
+            if skipped:
+                gaps.append(f"{skipped} search results could not be safely retrieved or extracted.")
         if s["mode"] == "academic":
             results = await asyncio.gather(*(p(s["question"]) for p in
                 (providers.crossref, providers.arxiv, providers.europe)), return_exceptions=True)

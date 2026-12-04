@@ -1,10 +1,8 @@
 import asyncio
 import json
-import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
-from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
@@ -27,7 +25,7 @@ class Passage(BaseModel):
 class Inquiry(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     question: str = Field(min_length=3, max_length=600)
-    mode: Literal["local", "academic"] = "local"
+    mode: Literal["local", "academic", "web"] = "local"
     sources: list[Passage] = Field(default_factory=list, max_length=10)
     model: str = Field(default="", max_length=120, pattern=r"^[a-zA-Z0-9_./:-]*$")
 
