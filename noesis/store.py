@@ -16,6 +16,8 @@ class Store:
                 id TEXT PRIMARY KEY, question TEXT NOT NULL, mode TEXT NOT NULL,
                 created TEXT DEFAULT CURRENT_TIMESTAMP, status TEXT NOT NULL,
                 events TEXT NOT NULL DEFAULT '[]', result TEXT NOT NULL DEFAULT '{}')""")
+            db.execute("""CREATE TABLE IF NOT EXISTS drafts (
+                run_id TEXT PRIMARY KEY, version INTEGER NOT NULL, blocks TEXT NOT NULL)""")
             db.execute("UPDATE runs SET status='interrupted' WHERE status='running'")
 
     def connect(self):
@@ -37,6 +39,8 @@ class Store:
 
     def finish(self, key, status, result):
         with closing(self.connect()) as db, db:
+            db.execute("""CREATE TABLE IF NOT EXISTS drafts (
+                run_id TEXT PRIMARY KEY, version INTEGER NOT NULL, blocks TEXT NOT NULL)""")
             db.execute("UPDATE runs SET status=?,result=? WHERE id=? AND status='running'",
                        (status, json.dumps(result), key))
 

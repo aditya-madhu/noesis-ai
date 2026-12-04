@@ -1,0 +1,104 @@
+import json
+from contextlib import closing
+from html import escape
+from io import BytesIO
+import re
+
+from docx import Document
+from fastapi import APIRouter, HTTPException, Request, Response
+from pydantic import BaseModel, Field
+from typing import Literal
+
+from .exports import sections
+
+
+class Span(BaseModel):
+    text: str = Field(max_length=30000, pattern=r"^[^\x00-\x08\x0b\x0c\x0e-\x1f]*$")
+    bold: bool = False
+    italic: bool = False
+
+
+class Block(BaseModel):
+    level: Literal[0, 1, 2, 3] = 0
+    spans: list[Span] = Field(max_length=250)
+
+
+class Draft(BaseModel):
+    version: int = Field(ge=0)
+    blocks: list[Block] = Field(min_length=1, max_length=300)
+
+
+router = APIRouter(prefix="/api/runs/{key}/draft")
+
+
+def read(store, key):
+    run = store.get(key)
+    if not run:
+        raise HTTPException(404, "Research run not found")
+    if run["status"] != "complete":
+        raise HTTPException(409, "Complete the inquiry before editing")
+    with closing(store.connect()) as db:
+        row = db.execute("SELECT version,blocks FROM drafts WHERE run_id=?", (key,)).fetchone()
+    if row:
+        return Draft(version=row["version"], blocks=json.loads(row["blocks"]))
+    levels = {"title":1, "section":2, "heading":3}
+    return Draft(version=0, blocks=[Block(level=levels.get(kind, 0), spans=[Span(text=text)])
+                                    for kind, text in sections(run)])
+
+
+@router.get("")
+def get(key: str, request: Request):
+    return read(request.app.state.store, key)
+
+
+@router.post("")
+def save(key: str, draft: Draft, request: Request):
+    store = request.app.state.store
+    read(store, key)
+    blocks = json.dumps([b.model_dump() for b in draft.blocks])
+    with closing(store.connect()) as db, db:
+        if draft.version == 0:
+            cursor = db.execute("INSERT OR IGNORE INTO drafts VALUES (?,1,?)", (key, blocks))
+        else:
+            cursor = db.execute("UPDATE drafts SET blocks=?,version=version+1 WHERE run_id=? AND version=?",
+                                (blocks, key, draft.version))
+        if cursor.rowcount != 1:
+            raise HTTPException(409, "Another editor saved a newer draft. Reopen it before saving.")
+    return {"version": draft.version + 1}
+
+
+@router.get("/{fmt}")
+def export(key: str, fmt: Literal["html","docx","md"], request: Request):
+    draft = read(request.app.state.store, key)
+    html = ['<!doctype html><html lang="en"><meta charset="utf-8"><title>NOESIS report</title><main>']
+    md = []
+    doc = Document()
+    for b in draft.blocks:
+        tag = f"h{b.level}" if b.level else "p"
+        paragraph = doc.add_heading(level=b.level) if b.level else doc.add_paragraph()
+        html.append(f"<{tag}>")
+        line = "#" * b.level + " " if b.level else ""
+        for s in b.spans:
+            run = paragraph.add_run(s.text)
+            run.bold, run.italic = s.bold, s.italic
+            content = escape(s.text)
+            markup = re.sub(r"([^\w\s])", r"\\\1", s.text)
+            for flag, mark, delim in ((s.bold,"strong","**"),(s.italic,"em","*")):
+                if flag:
+                    content = f"<{mark}>{content}</{mark}>"
+                    markup = delim + markup + delim
+            html.append(content)
+            line += markup
+        html.append(f"</{tag}>")
+        md.append(line)
+    html.append("</main></html>")
+    if fmt == "docx":
+        stream = BytesIO()
+        doc.save(stream)
+        data = stream.getvalue()
+        mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    else:
+        data, mime = ("".join(html), "text/html") if fmt == "html" else ("\n\n".join(md), "text/markdown")
+    return Response(data, media_type=mime, headers={"Content-Disposition":
+        f'attachment; filename="noesis-draft-{key[:8]}.{fmt}"'})
+

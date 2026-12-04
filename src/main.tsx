@@ -1,3 +1,4 @@
+import {lazy,Suspense} from "react";
 import { EvidenceGraph } from "./EvidenceGraph";
 import { DataLab } from "./DataLab";
 import React, { useEffect, useState } from "react";
@@ -45,7 +46,9 @@ async function api(path: string, body?: unknown) {
   }
   return r.json();
 }
+const ReportEditor=lazy(()=>import("./ReportEditor").then(m=>({default:m.ReportEditor})));
 function App() {
+  const [editing,setEditing]=useState(false);
   const [followup, ask] = useState("");
   const [view, go] = useState<View>("Studio"),
     [theme, setTheme] = useState(
@@ -107,6 +110,7 @@ function App() {
     if (v === "Run history") refresh().catch((e) => fail(e.message));
   }
   function open(key: string) {
+    setEditing(false);
     setReport(null);
     select(key);
     go("Studio");
@@ -395,6 +399,8 @@ function App() {
               {report ? (
                 <>
                   <h1 className="reporttitle">{report.question}</h1>
+                  {report.status==="complete" && <button className="editbutton" onClick={()=>setEditing(true)} disabled={editing}>Edit report draft</button>}
+                  {editing && <Suspense fallback={<p>Opening editor…</p>}><ReportEditor key={id} id={id}/></Suspense>}
                   <div className="columns">
                     <section className="panel">
                       <header>

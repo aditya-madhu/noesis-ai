@@ -8,6 +8,8 @@
     "dev": "vite --host 127.0.0.1"
   },
   "dependencies": {
+    "@tiptap/core": "^3.35.1",
+    "@tiptap/starter-kit": "^3.35.1",
     "cytoscape": "^3.35.0",
     "plotly.js-basic-dist-min": "^4.3.1",
     "react": "^19.1.0",

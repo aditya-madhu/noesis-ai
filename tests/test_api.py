@@ -30,6 +30,11 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(record["status"], "complete")
         self.assertIn("[S1] Thermal notes", self.client.get(path + "/markdown").text)
 
+        draft = self.client.get(path + "/draft").json()
+        draft["blocks"] = [{"level": 1, "spans":[{"text":"Updated <heading>", "bold":True}]}]
+        self.assertEqual(self.client.post(path + "/draft", json=draft).json()["version"], 1)
+        self.assertEqual(self.client.post(path + "/draft", json=draft).status_code, 409)
+        self.assertIn("Updated &lt;heading&gt;", self.client.get(path + "/draft/html").text)
         document = Document(BytesIO(self.client.get(path + "/export/docx").content))
         self.assertIn("Heat moves by conduction.", [p.text for p in document.paragraphs])
         self.assertIn("<blockquote>Heat moves by conduction.</blockquote>",

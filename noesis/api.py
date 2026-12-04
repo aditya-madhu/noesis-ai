@@ -13,6 +13,7 @@ from langsmith import tracing_context
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .drafts import router as draft_router
 from .exports import report_docx, report_html
 from .engine import workflow
 from .providers import fetch
@@ -80,6 +81,7 @@ def create_app(folder=None):
         await asyncio.gather(*active, return_exceptions=True)
 
     app = FastAPI(title="NOESIS", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app.include_router(draft_router)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
     @app.middleware("http")

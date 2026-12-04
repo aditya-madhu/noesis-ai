@@ -607,3 +607,7 @@ blockquote {
   }
 }
 .followup{margin:20px 0;border-top:1px solid var(--edge);padding-top:16px}@media print{.followup{display:none}}
+.editbutton,.draft{margin-bottom:16px}.tools{display:flex;gap:6px;flex-wrap:wrap}
+.tiptap{border:1px solid var(--edge);padding:20px;margin:16px 0;max-height:55vh;overflow:auto;border-radius:6px;background:var(--input)}
+.tiptap h1{font-size:30px}.tiptap h2{font-size:24px}.tiptap h3{font-size:19px}.tiptap p{margin:8px 0}
+@media print{.draft .tools,.draft header,.draft .exports,.draft ~ .columns{display:none}.draft,.tiptap{max-height:none;overflow:visible;border:0;background:white;color:black}}
