@@ -50,6 +50,7 @@ def validate(claims, evidence):
 
 class State(TypedDict, total=False):
     question: str
+    context: str
     mode: str
     model: str
     sources: list
@@ -86,6 +87,8 @@ def workflow(log):
 
     async def retrieve(s):
         evidence = rank(s["question"], s["sources"])
+        if not evidence and s.get("context"):
+            evidence = rank(s["context"], s["sources"])
         log(f"Retriever selected {len(evidence)} matching excerpts")
         gaps = list(s["gaps"])
         if not evidence:
@@ -114,11 +117,14 @@ def workflow(log):
         gaps = list(s["gaps"])
         if s["model"] and s["evidence"]:
             log("Writer requested local Ollama synthesis")
-            proposed = await providers.synthesis(s["question"], s["evidence"], s["model"])
+            prompt = s["question"]
+            if s.get("context"):
+                prompt = "Prior question: " + s["context"] + "\nFollow-up: " + prompt
+            proposed = await providers.synthesis(prompt, s["evidence"], s["model"])
             claims = validate(proposed, s["evidence"])
             if isinstance(proposed, list) and proposed and len(claims) < len(proposed):
                 log("Critic requested one revision for unsupported citations")
-                revised = await providers.synthesis(s["question"], s["evidence"], s["model"], revision=True)
+                revised = await providers.synthesis(prompt, s["evidence"], s["model"], revision=True)
                 claims = validate(revised, s["evidence"]) or claims
             if not claims:
                 gaps.append("The writer returned no claims with valid quotations.")

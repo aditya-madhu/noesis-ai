@@ -31,6 +31,7 @@ class Passage(BaseModel):
 
 class Inquiry(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    parent_id: str = Field(default="", pattern=r"^(?:[a-f0-9]{32})?$")
     question: str = Field(min_length=3, max_length=600)
     mode: Literal["local", "academic", "web"] = "local"
     sources: list[Passage] = Field(default_factory=list, max_length=10)
@@ -38,7 +39,9 @@ class Inquiry(BaseModel):
 
     @model_validator(mode="after")
     def check_sources(self):
-        if self.mode == "local" and not self.sources:
+        if self.parent_id and (self.mode != "local" or self.sources):
+            raise ValueError("Follow-ups use only the parent run's evidence.")
+        if self.mode == "local" and not self.sources and not self.parent_id:
             raise ValueError("Attach a document or paste source text.")
         return self
 
@@ -149,7 +152,7 @@ def create_app(folder=None):
         return Response(data, media_type=mime, headers={"Content-Disposition":
             f'attachment; filename="noesis-{key[:8]}.{fmt}"'})
 
-    async def run(key, inquiry):
+    async def run(key, inquiry, parent):
         store = app.state.store
         try:
             async with asyncio.timeout(160):
@@ -162,8 +165,17 @@ def create_app(folder=None):
                         raise ValueError("Local model weights could not be verified")
                 with tracing_context(enabled=False):
                     graph = workflow(lambda event: store.event(key, event))
-                    state = await graph.ainvoke(inquiry.model_dump(), {"recursion_limit": 8})
-                store.finish(key, "complete", {k: state[k] for k in ("claims", "evidence", "gaps")})
+                    initial = inquiry.model_dump()
+                    if parent:
+                        initial["context"] = parent["question"]
+                        initial["sources"] = [dict(title=e["title"], text=e["quote"], url=e["url"])
+                                              for e in parent["result"]["evidence"]]
+                        store.event(key, "Opened cited passages from the parent inquiry")
+                    state = await graph.ainvoke(initial, {"recursion_limit": 8})
+                result = {k: state[k] for k in ("claims", "evidence", "gaps")}
+                result["parent_id"] = inquiry.parent_id
+                result["model"] = inquiry.model
+                store.finish(key, "complete", result)
         except asyncio.CancelledError:
             store.finish(key, "cancelled", {})
             raise
@@ -176,8 +188,11 @@ def create_app(folder=None):
     async def start(inquiry: Inquiry):
         if len(jobs) >= 3:
             raise HTTPException(429, "Three runs are already active")
+        parent = await detail(inquiry.parent_id) if inquiry.parent_id else None
+        if parent and (parent["status"] != "complete" or not parent["result"].get("evidence")):
+            raise HTTPException(409, "Follow-up requires a completed brief with evidence")
         key = app.state.store.create(inquiry.question, inquiry.mode)
-        jobs[key] = asyncio.create_task(run(key, inquiry))
+        jobs[key] = asyncio.create_task(run(key, inquiry, parent))
         jobs[key].add_done_callback(lambda _: jobs.pop(key, None))
         return {"id": key}
 

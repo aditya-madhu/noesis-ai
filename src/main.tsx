@@ -1,5 +1,5 @@
-import {EvidenceGraph} from "./EvidenceGraph";
-import {DataLab} from "./DataLab";
+import { EvidenceGraph } from "./EvidenceGraph";
+import { DataLab } from "./DataLab";
 import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Field } from "./Field";
@@ -19,6 +19,8 @@ type Report = Run & {
     claims?: { claim: string; id: number }[];
     evidence?: { title: string; url: string; id: number; quote: string }[];
     gaps?: string[];
+    parent_id?: string;
+    model?: string;
   };
 };
 type View = "Studio" | "Run history" | "Local models" | "Data lab";
@@ -44,6 +46,7 @@ async function api(path: string, body?: unknown) {
   return r.json();
 }
 function App() {
+  const [followup, ask] = useState("");
   const [view, go] = useState<View>("Studio"),
     [theme, setTheme] = useState(
       localStorage.getItem("noesis-theme") || "dark",
@@ -182,7 +185,9 @@ function App() {
         </div>
         <small className="navlabel">WORKSPACE</small>
         <nav>
-          {(["Studio", "Run history", "Local models", "Data lab"] as View[]).map((v, i) => (
+          {(
+            ["Studio", "Run history", "Local models", "Data lab"] as View[]
+          ).map((v, i) => (
             <button
               className={v === view ? "active" : ""}
               onClick={() => nav(v)}
@@ -353,7 +358,7 @@ function App() {
               </div>
             </>
           )}
-          {view === "Data lab" && <DataLab theme={theme}/>}
+          {view === "Data lab" && <DataLab theme={theme} />}
           {view === "Run history" && (
             <>
               <h1>Run history</h1>
@@ -396,6 +401,7 @@ function App() {
                         <h2>Evidence brief</h2>
                         <span className="meta">{report.status}</span>
                       </header>
+                      {report.result.parent_id && <button onClick={()=>open(report.result.parent_id!)}>Open parent inquiry</button>}
                       {report.result.claims?.map((c, i) => (
                         <p key={i}>
                           {c.claim} [S{c.id}]
@@ -418,38 +424,67 @@ function App() {
                           {g}
                         </p>
                       ))}
+                      {report.status==="complete" && !!report.result.evidence?.length && <form className="followup" onSubmit={async e=>{
+                        e.preventDefault();setBusy(true);fail("");
+                        try{const next=await api("runs",{question:followup,parent_id:id,model:report.result.model||""});ask("");open(next.id)}
+                        catch(e){fail(String(e))}finally{setBusy(false)}
+                      }}><label htmlFor="followup">Follow up on this evidence</label>
+                      <textarea id="followup" rows={2} required minLength={3} maxLength={600} value={followup} onChange={e=>ask(e.target.value)} />
+                      <button disabled={busy}>Research follow-up</button></form>}
                       {report.status === "complete" && (
-                        <div className="exports"><a
-                          className="download"
-                          href={"/api/runs/" + id + "/markdown"}
-                        >
-                          Download Markdown
-                        </a>
-                        {["html", "docx"].map(fmt => <a key={fmt} href={"/api/runs/"+id+"/export/"+fmt}>{fmt.toUpperCase()}</a>)}
-                        <button onClick={()=>window.print()}>Print / PDF</button></div>
+                        <div className="exports">
+                          <a
+                            className="download"
+                            href={"/api/runs/" + id + "/markdown"}
+                          >
+                            Download Markdown
+                          </a>
+                          {["html", "docx"].map((fmt) => (
+                            <a
+                              key={fmt}
+                              href={"/api/runs/" + id + "/export/" + fmt}
+                            >
+                              {fmt.toUpperCase()}
+                            </a>
+                          ))}
+                          <button onClick={() => window.print()}>
+                            Print / PDF
+                          </button>
+                        </div>
                       )}
                     </section>
-                    <div><section className="panel">
-                      <header>
-                        <h2>Agent activity</h2>
-                      </header>
-                      {report.events.map((s, i) => (
-                        <p key={i} className="event">
-                          {s}
-                        </p>
-                      ))}
-                      {report.status === "running" && (
-                        <button
-                          onClick={() =>
-                            api("runs/" + id + "/cancel", {})
-                              .then(setReport)
-                              .catch((e) => fail(e.message))
-                          }
-                        >
-                          Cancel research
-                        </button>
-                      )}
-                    </section>{report.status==="complete" && !!report.result.evidence?.length && <EvidenceGraph question={report.question} evidence={report.result.evidence} claims={report.result.claims ?? []} theme={theme}/>}</div>
+                    <div>
+                      <section className="panel">
+                        <header>
+                          <h2>Agent activity</h2>
+                        </header>
+                        {report.events.map((s, i) => (
+                          <p key={i} className="event">
+                            {s}
+                          </p>
+                        ))}
+                        {report.status === "running" && (
+                          <button
+                            onClick={() =>
+                              api("runs/" + id + "/cancel", {})
+                                .then(setReport)
+                                .catch((e) => fail(e.message))
+                            }
+                          >
+                            Cancel research
+                          </button>
+                        )}
+                      </section>
+                      {report.status === "complete" &&
+                        !!report.result.evidence?.length && (
+                          <EvidenceGraph
+                            question={report.question}
+                            evidence={report.result.evidence}
+                            claims={report.result.claims ?? []}
+                            theme={theme}
+                          />
+                        )}
+                    </div>
                   </div>
                 </>
               ) : (

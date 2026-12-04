@@ -35,6 +35,17 @@ class ApiTests(unittest.TestCase):
         self.assertIn("<blockquote>Heat moves by conduction.</blockquote>",
                       self.client.get(path + "/export/html").text)
 
+        response = self.client.post("/api/runs", json={"parent_id": record["id"], "question":"Explain that."})
+        self.assertEqual(response.status_code, 202)
+        path = "/api/runs/" + response.json()["id"]
+        for _ in range(100):
+            followup = self.client.get(path).json()
+            if followup["status"] != "running":
+                break
+            time.sleep(.01)
+        self.assertEqual(followup["result"]["parent_id"], record["id"])
+        self.assertEqual(followup["result"]["evidence"], record["result"]["evidence"])
+
     def test_boundaries(self):
         self.assertEqual(self.client.post("/api/runs", json={"question":"empty"}).status_code, 422)
         self.assertEqual(self.client.post("/api/runs", json={}, headers={"origin":"https://outside.invalid"}).status_code, 403)

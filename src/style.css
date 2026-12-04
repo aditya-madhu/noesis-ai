@@ -530,14 +530,80 @@ blockquote {
   }
 }
 
-.exports {display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-top:16px}
-.panel .exports .download {margin:0}
-@media print {
-  aside, .top, .exports, main button, .columns > section + section, .alert { display:none !important }
-  body, main, .panel {background:white !important;color:black !important}
-  .shell,.columns {display:block}
-  .content,.panel {padding:0;border:0}
-  article {break-inside:avoid}
-  .panel a,.meta,small {color:#333}
+.exports {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 16px;
 }
-.labresult{margin-top:20px}.tablewrap{overflow:auto;margin-bottom:16px}.tablewrap table{width:100%;border-collapse:collapse}.tablewrap td,.tablewrap th{text-align:left;border-bottom:1px solid var(--edge);padding:9px}.labresult label{margin-top:20px} @media(max-width:500px){nav{flex-wrap:wrap}nav button{font-size:13px}}@media print { .reporttitle + .columns > div {display:none} }
+.panel .exports .download {
+  margin: 0;
+}
+@media print {
+  aside,
+  .top,
+  .exports,
+  main button,
+  .columns > section + section,
+  .alert {
+    display: none !important;
+  }
+  body,
+  main,
+  .panel {
+    background: white !important;
+    color: black !important;
+  }
+  .shell,
+  .columns {
+    display: block;
+  }
+  .content,
+  .panel {
+    padding: 0;
+    border: 0;
+  }
+  article {
+    break-inside: avoid;
+  }
+  .panel a,
+  .meta,
+  small {
+    color: #333;
+  }
+}
+.labresult {
+  margin-top: 20px;
+}
+.tablewrap {
+  overflow: auto;
+  margin-bottom: 16px;
+}
+.tablewrap table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.tablewrap td,
+.tablewrap th {
+  text-align: left;
+  border-bottom: 1px solid var(--edge);
+  padding: 9px;
+}
+.labresult label {
+  margin-top: 20px;
+}
+@media (max-width: 500px) {
+  nav {
+    flex-wrap: wrap;
+  }
+  nav button {
+    font-size: 13px;
+  }
+}
+@media print {
+  .reporttitle + .columns > div {
+    display: none;
+  }
+}
+.followup{margin:20px 0;border-top:1px solid var(--edge);padding-top:16px}@media print{.followup{display:none}}
