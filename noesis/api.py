@@ -1,0 +1,164 @@
+import asyncio
+import json
+import logging
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Literal
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from langsmith import tracing_context
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from .engine import workflow
+from .providers import fetch
+from .store import Store
+
+
+class Passage(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    title: str = Field(min_length=1, max_length=300)
+    text: str = Field(min_length=1, max_length=30000)
+
+
+class Inquiry(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    question: str = Field(min_length=3, max_length=600)
+    mode: Literal["local", "academic"] = "local"
+    sources: list[Passage] = Field(default_factory=list, max_length=10)
+    model: str = Field(default="", max_length=120, pattern=r"^[a-zA-Z0-9_./:-]*$")
+
+    @model_validator(mode="after")
+    def check_sources(self):
+        if self.mode == "local" and not self.sources:
+            raise ValueError("Attach a document or paste source text.")
+        return self
+
+
+async def local_models():
+    data = json.loads(await fetch("http://127.0.0.1:11434/api/tags"))
+    return [m["name"] for m in data.get("models", []) if m.get("size", 0) > 10_000_000
+            and "cloud" not in m.get("name", "").lower() and not m.get("remote_model")]
+
+
+def markdown(run):
+    r = run["result"]
+    lines = ["# " + run["question"], "", "## Findings"]
+    lines.extend(f"- {c['claim']} [S{c['id']}]" for c in r.get("claims", []))
+    lines.extend(["", "## Evidence"])
+    for e in r.get("evidence", []):
+        lines.extend([f"### [S{e['id']}] {e['title']}", "", "> " + e["quote"], e["url"], ""])
+    lines.extend(["## Limitations", *r.get("gaps", [])])
+    return "\n".join(lines)
+
+
+def create_app(folder=None):
+    jobs = {}
+
+    @asynccontextmanager
+    async def lifespan(app):
+        app.state.store = Store(folder)
+        yield
+        active = list(jobs.values())
+        for task in active:
+            task.cancel()
+        await asyncio.gather(*active, return_exceptions=True)
+
+    app = FastAPI(title="NOESIS", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+
+    @app.middleware("http")
+    async def boundary(req: Request, call_next):
+        origin = req.headers.get("origin")
+        if origin and origin != str(req.base_url).rstrip("/") and origin not in {
+                "http://localhost:5173", "http://127.0.0.1:5173"}:
+            return JSONResponse({"detail": "Cross-origin request blocked"}, 403)
+        if req.method == "POST":
+            length = req.headers.get("content-length", "")
+            if not length.isascii() or not length.isdigit() or len(length) > 8 or int(length) > 1_300_000:
+                return JSONResponse({"detail": "Request size exceeds limit or is unknown"}, 413)
+            if req.headers.get("content-type", "").split(";")[0] != "application/json":
+                return JSONResponse({"detail": "JSON required"}, 415)
+        response = await call_next(req)
+        response.headers.update({"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+            "X-Content-Type-Options": "nosniff", "Content-Security-Policy":
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"})
+        return response
+
+    @app.get("/api/models")
+    async def models():
+        try:
+            return {"available": True, "models": await local_models()}
+        except Exception:
+            return {"available": False, "models": []}
+
+    @app.get("/api/runs")
+    async def history():
+        return app.state.store.list()
+
+    @app.get("/api/runs/{key}")
+    async def detail(key: str):
+        record = app.state.store.get(key)
+        if record is None:
+            raise HTTPException(404, "Research run not found")
+        return record
+
+    @app.get("/api/runs/{key}/markdown")
+    async def export(key: str):
+        record = await detail(key)
+        if record["status"] != "complete":
+            raise HTTPException(409, "Research is unfinished")
+        return PlainTextResponse(markdown(record), headers={"Content-Disposition":
+            f'attachment; filename="noesis-{key[:8]}.md"'})
+
+    async def run(key, inquiry):
+        store = app.state.store
+        try:
+            async with asyncio.timeout(160):
+                if inquiry.model:
+                    if inquiry.model not in await local_models():
+                        raise ValueError("Selected local model is unavailable")
+                    metadata = json.loads(await fetch("http://127.0.0.1:11434/api/show",
+                                                      payload={"model": inquiry.model}))
+                    if metadata.get("remote_model") or metadata.get("remote_host") or not metadata.get("model_info"):
+                        raise ValueError("Local model weights could not be verified")
+                with tracing_context(enabled=False):
+                    graph = workflow(lambda event: store.event(key, event))
+                    state = await graph.ainvoke(inquiry.model_dump(), {"recursion_limit": 6})
+                store.finish(key, "complete", {k: state[k] for k in ("claims", "evidence", "gaps")})
+        except asyncio.CancelledError:
+            store.finish(key, "cancelled", {})
+            raise
+        except Exception as exc:
+            reason = str(exc) if type(exc) in (ValueError, RuntimeError) else type(exc).__name__
+            store.event(key, "Research stopped: " + reason[:240])
+            store.finish(key, "failed", {})
+
+    @app.post("/api/runs", status_code=202)
+    async def start(inquiry: Inquiry):
+        if len(jobs) >= 3:
+            raise HTTPException(429, "Three runs are already active")
+        key = app.state.store.create(inquiry.question, inquiry.mode)
+        jobs[key] = asyncio.create_task(run(key, inquiry))
+        jobs[key].add_done_callback(lambda _: jobs.pop(key, None))
+        return {"id": key}
+
+    @app.post("/api/runs/{key}/cancel")
+    async def cancel(key: str):
+        await detail(key)
+        if key in jobs:
+            app.state.store.finish(key, "cancelled", {})
+            jobs[key].cancel()
+        return await detail(key)
+
+    dist = Path(__file__).resolve().parents[1] / "dist"
+    if dist.is_dir():
+        app.mount("/", StaticFiles(directory=dist, html=True), name="workspace")
+    return app
+
+
+app = create_app()
+

@@ -1,0 +1,35 @@
+import tempfile
+import time
+import unittest
+from fastapi.testclient import TestClient
+from noesis.api import create_app
+
+
+class ApiTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.client = TestClient(create_app(self.folder.name), base_url="http://localhost")
+        self.client.__enter__()
+
+    def tearDown(self):
+        self.client.__exit__(None, None, None)
+        self.folder.cleanup()
+
+    def test_offline_export(self):
+        response = self.client.post("/api/runs", json={"question":"How does heat move?",
+            "sources":[{"title":"Thermal notes","text":"Heat moves by conduction."}]})
+        self.assertEqual(response.status_code, 202, response.text)
+        path = "/api/runs/" + response.json()["id"]
+        for _ in range(100):
+            record = self.client.get(path).json()
+            if record["status"] != "running":
+                break
+            time.sleep(.01)
+        self.assertEqual(record["status"], "complete")
+        self.assertIn("[S1] Thermal notes", self.client.get(path + "/markdown").text)
+
+    def test_boundaries(self):
+        self.assertEqual(self.client.post("/api/runs", json={"question":"empty"}).status_code, 422)
+        self.assertEqual(self.client.post("/api/runs", json={}, headers={"origin":"https://outside.invalid"}).status_code, 403)
+        self.assertEqual(self.client.get("/api/runs", headers={"host":"outside.invalid"}).status_code, 400)
+
