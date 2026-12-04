@@ -1,0 +1,67 @@
+import React,{useEffect,useState} from 'react'
+import {createRoot} from 'react-dom/client'
+import {Field} from './Field'
+import './style.css'
+
+type Source={title:string,text:string}
+type Run={id:string,question:string,created:string,status:string,mode:string}
+type Report=Run&{events:string[],result:{claims?:{claim:string,id:number}[],evidence?:{title:string,url:string,id:number,quote:string}[],gaps?:string[]}}
+type View='Studio'|'Run history'|'Local models'
+async function api(path:string,body?:unknown){
+  const r=await fetch('/api/'+path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+  if(!r.ok){const e=await r.json();throw Error(typeof e.detail==='string'?e.detail:'Review the question and source limits.')}
+  return r.json()
+}
+function App(){
+  const [view,go]=useState<View>('Studio'),[theme,setTheme]=useState(localStorage.getItem('noesis-theme')||'dark')
+  const [mode,setMode]=useState('local'),[question,setQuestion]=useState(''),[notes,setNotes]=useState(''),[files,setFiles]=useState<Source[]>([])
+  const [models,setModels]=useState<{models:string[],available:boolean}>({models:[],available:false}),[model,setModel]=useState('')
+  const [runs,setRuns]=useState<Run[]>([]),[id,select]=useState(''),[report,setReport]=useState<Report|null>(null),[busy,setBusy]=useState(false),[error,fail]=useState('')
+  const refresh=()=>api('runs').then(setRuns)
+  const inventory=()=>api('models').then(setModels).catch(e=>fail(e.message))
+  useEffect(()=>{document.documentElement.dataset.theme=theme;localStorage.setItem('noesis-theme',theme)},[theme])
+  useEffect(()=>{refresh().catch(e=>fail(e.message));inventory()},[])
+  useEffect(()=>{
+    if(!id)return
+    let active=true,timer:ReturnType<typeof setTimeout>
+    async function poll(){try{const r=await api('runs/'+id);if(!active)return;setReport(r)
+      if(r.status==='running')timer=setTimeout(poll,600);else await refresh()
+    }catch(e){if(active)fail(String(e))}}
+    poll();return ()=>{active=false;clearTimeout(timer)}
+  },[id])
+  function nav(v:View){go(v);select('');setReport(null);fail('');if(v==='Run history')refresh().catch(e=>fail(e.message))}
+  function open(key:string){setReport(null);select(key);go('Studio');fail('')}
+  async function start(e:React.FormEvent){
+    e.preventDefault();setBusy(true);fail('')
+    try{const sources=[...files];if(notes.trim())sources.push({title:'Workspace notes',text:notes})
+      const r=await api('runs',{question,mode,model,sources:mode==='local'?sources:[]});open(r.id)
+    }catch(e){fail(String(e))}finally{setBusy(false)}
+  }
+  async function attach(list:FileList|null){
+    try{const chosen=Array.from(list||[])
+      if(files.length+chosen.length>9)throw Error('Attach up to nine files.')
+      const incoming=await Promise.all(chosen.map(async f=>{
+        if(f.size>120000||!/(\.txt|\.md)$/i.test(f.name))throw Error('Choose text or Markdown files up to 30,000 characters.')
+        const text=await f.text();if(!text.trim()||text.length>30000)throw Error('Each document needs 1–30,000 characters.')
+        return {title:f.name,text}
+      }));setFiles([...files,...incoming]);fail('')
+    }catch(e){fail(String(e))}
+  }
+  const history=(limit:number)=><section className="panel"><header><h2>Research runs</h2><span className="meta">{runs.length} saved</span></header>{runs.length?runs.slice(0,limit).map(r=><button className="runrow" key={r.id} onClick={()=>open(r.id)}><span>{r.question}</span><small>{r.status} · {r.created.slice(0,10)}</small></button>):<p className="muted">Completed research and agent activity will appear here.</p>}</section>
+  return <div className="shell"><aside><div className="brand"><i aria-hidden="true">N</i> NOESIS</div><small className="navlabel">WORKSPACE</small><nav>{(['Studio','Run history','Local models'] as View[]).map((v,i)=><button className={v===view?'active':''} onClick={()=>nav(v)} key={v}><b aria-hidden="true">{['◈','◷','▦'][i]}</b>{v==='Studio'?'Research studio':v}</button>)}</nav><footer><span className="dot"/> Local workspace<small>NOESIS / v0.1</small></footer></aside>
+  <main><div className="top"><span>Workspace <em>/</em> <strong>{view==='Studio'?'Research studio':view}</strong></span><button onClick={()=>setTheme(theme==='dark'?'light':'dark')}>{theme==='dark'?'☼  Light':'☾  Dark'}</button></div>
+  <div className="content">{error&&<p className="alert" role="alert">{error}</p>}
+  {view==='Studio'&&!id&&<><div className="hero"><div><span className="kicker"><i/> RESEARCH WORKSPACE</span><h1>Research studio</h1><p>Beyond Search. Into Understanding.</p></div><Field/></div>
+  <div className="columns"><form className="panel" onSubmit={start}><header><h2>New inquiry</h2><span className="meta">Research brief</span></header>
+  <label htmlFor="question">Research question</label><textarea id="question" required minLength={3} maxLength={600} value={question} onChange={e=>setQuestion(e.target.value)} placeholder="What would you like to understand?" rows={3}/>
+  <fieldset><legend>Research scope</legend><div className="scopes">{[['local','Local documents','Private · offline'],['academic','Academic search','Three public indexes'],['web','Web search','Local SearXNG']].map(([k,t,s])=><label key={k} className={mode===k?'choice selected':'choice'}><input type="radio" name="scope" checked={mode===k} onChange={()=>setMode(k)}/><span>{t}<small>{s}</small></span></label>)}</div></fieldset>
+  {mode==='local'?<><label htmlFor="notes">Source material</label><textarea id="notes" required={!files.length} rows={3} maxLength={30000} placeholder="Paste a passage or attach a document below…" value={notes} onChange={e=>setNotes(e.target.value)}/><label className="upload">＋ Attach TXT or Markdown<input type="file" multiple accept=".txt,.md" onChange={e=>{attach(e.target.files);e.target.value=''}}/></label>{files.map((f,i)=><button type="button" key={i} onClick={()=>setFiles(files.filter((_,j)=>i!==j))}>Remove {f.title}</button>)}</>:<p className="muted">{mode==='academic'?'Only your question is sent to Crossref, arXiv and Europe PMC.':'Your local SearXNG instance sends the question to its search engines. Up to three public pages are read.'}</p>}
+  <div className="actions"><label>Synthesis<select value={model} onChange={e=>setModel(e.target.value)}><option value="">Extractive brief</option>{models.models.map(m=><option key={m}>{m}</option>)}</select></label><button className="primary" disabled={busy}>{busy?'Starting…':'Start research'}</button></div></form>
+  <div className="side"><section className="panel"><header><h2>Research pipeline</h2></header>{[['Plan','Select sources for the inquiry'],['Retrieve','Rank matching passages'],['Verify','Check quotes and citations']].map(([t,s],i)=><div className="stage" key={t}><i>{['◇','⌕','✓'][i]}</i><div>{t}<small>{s}</small></div></div>)}</section>{history(3)}</div></div></>}
+  {view==='Run history'&&<><h1>Run history</h1>{history(100)}</>}
+  {view==='Local models'&&<><h1>Local models</h1><section className="panel"><header><h2>Ollama inventory</h2><button onClick={inventory}>Refresh</button></header><p>{models.available?'Ollama connected on this device.':'Ollama is unavailable on this device.'}</p>{models.models.map(m=><p key={m}>{m}</p>)}<p className="muted">Extractive briefs work offline without a model. To enable synthesis, start Ollama locally and install a model such as <code>qwen3:1.7b</code>.</p></section></>}
+  {view==='Studio'&&id&&<><button onClick={()=>nav('Studio')}>‹ Research studio</button>{report?<><h1 className="reporttitle">{report.question}</h1><div className="columns"><section className="panel"><header><h2>Evidence brief</h2><span className="meta">{report.status}</span></header>{report.result.claims?.map((c,i)=><p key={i}>{c.claim} [S{c.id}]</p>)}{report.result.evidence?.map(e=><article key={e.id}><small>SOURCE {e.id}</small><h3>{e.title}</h3><blockquote>{e.quote}</blockquote>{/^https?:\/\//i.test(e.url)&&<a href={e.url} target="_blank" rel="noreferrer">Open publication</a>}</article>)}{report.result.gaps?.map(g=><p className="muted" key={g}>{g}</p>)}{report.status==='complete'&&<a className="download" href={'/api/runs/'+id+'/markdown'}>Download Markdown</a>}</section><section className="panel"><header><h2>Agent activity</h2></header>{report.events.map((s,i)=><p key={i} className="event">{s}</p>)}{report.status==='running'&&<button onClick={()=>api('runs/'+id+'/cancel',{}).then(setReport).catch(e=>fail(e.message))}>Cancel research</button>}</section></div></>:<p>Loading research…</p>}</>}
+  </div></main></div>
+}
+createRoot(document.getElementById('root')!).render(<App/>)
+
