@@ -1,3 +1,5 @@
+from io import BytesIO
+from docx import Document
 import tempfile
 import time
 import unittest
@@ -27,6 +29,11 @@ class ApiTests(unittest.TestCase):
             time.sleep(.01)
         self.assertEqual(record["status"], "complete")
         self.assertIn("[S1] Thermal notes", self.client.get(path + "/markdown").text)
+
+        document = Document(BytesIO(self.client.get(path + "/export/docx").content))
+        self.assertIn("Heat moves by conduction.", [p.text for p in document.paragraphs])
+        self.assertIn("<blockquote>Heat moves by conduction.</blockquote>",
+                      self.client.get(path + "/export/html").text)
 
     def test_boundaries(self):
         self.assertEqual(self.client.post("/api/runs", json={"question":"empty"}).status_code, 422)

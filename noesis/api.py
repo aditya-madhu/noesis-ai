@@ -1,4 +1,5 @@
 import asyncio
+import csv
 import json
 import re
 from contextlib import asynccontextmanager
@@ -6,15 +7,20 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from langsmith import tracing_context
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .exports import report_docx, report_html
 from .engine import workflow
 from .providers import fetch
 from .store import Store
+
+
+class CsvInput(BaseModel):
+    text: str = Field(min_length=1, max_length=250000)
 
 
 class Passage(BaseModel):
@@ -91,6 +97,19 @@ def create_app(folder=None):
             "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"})
         return response
 
+    analysis_slots = asyncio.Semaphore(2)
+
+    @app.post("/api/analyze")
+    async def analyze(data: CsvInput):
+        from .analysis import analyze_csv
+        if analysis_slots.locked():
+            raise HTTPException(429, "Two analyses are already active")
+        try:
+            async with analysis_slots:
+                return await asyncio.to_thread(analyze_csv, data.text)
+        except (ValueError, csv.Error) as exc:
+            raise HTTPException(422, str(exc)) from exc
+
     @app.get("/api/models")
     async def models():
         try:
@@ -116,6 +135,19 @@ def create_app(folder=None):
             raise HTTPException(409, "Research is unfinished")
         return PlainTextResponse(markdown(record), headers={"Content-Disposition":
             f'attachment; filename="noesis-{key[:8]}.md"'})
+
+    @app.get("/api/runs/{key}/export/{fmt}")
+    async def rich_export(key: str, fmt: Literal["html", "docx"]):
+        record = await detail(key)
+        if record["status"] != "complete":
+            raise HTTPException(409, "Research is unfinished")
+        if fmt == "html":
+            data, mime = report_html(record), "text/html"
+        else:
+            data = await asyncio.to_thread(report_docx, record)
+            mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        return Response(data, media_type=mime, headers={"Content-Disposition":
+            f'attachment; filename="noesis-{key[:8]}.{fmt}"'})
 
     async def run(key, inquiry):
         store = app.state.store
