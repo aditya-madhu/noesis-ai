@@ -4,9 +4,44 @@ import {Editor,type JSONContent} from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 type Span={text:string,bold:boolean,italic:boolean}
 type Block={level:number,spans:Span[]}
+
+function editorContent(blocks:Block[]):JSONContent {
+  return {type:'doc', content:blocks.map(block=>({
+    type:block.level?'heading':'paragraph',
+    attrs:block.level?{level:block.level}:undefined,
+    content:block.spans.filter(span=>span.text).map(span=>({
+      type:'text', text:span.text,
+      marks:[...(span.bold?[{type:'bold'}]:[]),...(span.italic?[{type:'italic'}]:[])],
+    })),
+  }))};
+}
 export function ReportEditor({id}:{id:string}){
   const mount=useRef<HTMLDivElement>(null),controller=useRef<Editor|null>(null)
   const [version,setVersion]=useState(0),[status,note]=useState('Loading draft…'),[dirty,changed]=useState(false),[saving,wait]=useState(false)
+  const [versions,setVersions]=useState<number[]>([])
+  useEffect(()=>{
+    let active=true
+    if(version>1) fetch(apiURL('/api/runs/'+id+'/draft/history')).then(async response=>{
+      if(!response.ok)throw Error('Could not load revision history.')
+      const revisions=await response.json()
+      if(active)setVersions(revisions)
+    }).catch(error=>{if(active)note(String(error))})
+    return ()=>{active=false}
+  },[id,version])
+
+  async function loadRevision(revision:number){
+    wait(true)
+    try {
+      const response=await fetch(apiURL('/api/runs/'+id+'/draft/history/'+revision))
+      if(!response.ok)throw Error('Could not open draft revision.')
+      const prior=await response.json()
+      controller.current?.commands.setContent(editorContent(prior.blocks))
+      changed(true)
+      note('Revision loaded. Save to create a new draft version.')
+    } catch(error) {note(String(error))}
+    finally {wait(false)}
+  }
+
   useEffect(()=>{
     let active=true
     async function load(){
@@ -19,9 +54,7 @@ export function ReportEditor({id}:{id:string}){
         code:false,codeBlock:false,blockquote:false,horizontalRule:false,hardBreak:false,strike:false,underline:false,
         dropcursor:false,trailingNode:false
       })],editorProps:{attributes:{'aria-label':'Report draft',role:'textbox','aria-multiline':'true'}},
-      content:{type:'doc',content:draft.blocks.map((b:Block)=>({type:b.level?'heading':'paragraph',
-        attrs:b.level?{level:b.level}:undefined,content:b.spans.filter(s=>s.text).map(s=>({type:'text',text:s.text,
-        marks:[...(s.bold?[{type:'bold'}]:[]),...(s.italic?[{type:'italic'}]:[])]}))}))},
+      content:editorContent(draft.blocks),
       onUpdate:()=>{changed(true);note('Unsaved changes')}})
       controller.current=editor;setVersion(draft.version);note(draft.version?'Saved draft':'Draft from evidence brief')
     }
@@ -40,6 +73,11 @@ export function ReportEditor({id}:{id:string}){
   }
   return <section className="panel draft"><header><h2>Report editor</h2><small aria-live="polite">{status}</small></header>
     <div className="tools"><button onClick={()=>controller.current?.chain().focus().toggleBold().run()}>Bold</button><button onClick={()=>controller.current?.chain().focus().toggleItalic().run()}>Italic</button><button onClick={()=>controller.current?.chain().focus().toggleHeading({level:2}).run()}>Heading</button><button onClick={()=>controller.current?.chain().focus().undo().run()}>Undo</button></div>
+    {!!versions.length&&<label>Draft history<select aria-label="Draft history" value="" disabled={dirty||saving}
+      onChange={event=>{if(event.target.value)void loadRevision(Number(event.target.value))}}>
+      <option value="">Open a saved revision…</option>
+      {versions.map(revision=><option key={revision} value={revision}>Version {revision}</option>)}
+    </select></label>}
     <div ref={mount}/><div className="exports"><button className="primary" onClick={save} disabled={saving||!dirty}>Save draft</button>{!dirty&&version>0&&['md','html','docx','pdf'].map(fmt=><a key={fmt} href={apiURL('/api/runs/'+id+'/draft/'+fmt)}>Draft {fmt.toUpperCase()}</a>)}</div>
   </section>
 }

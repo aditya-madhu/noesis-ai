@@ -58,14 +58,39 @@ def save(key: str, draft: Draft, request: Request):
     read(store, key)
     blocks = json.dumps([b.model_dump() for b in draft.blocks])
     with closing(store.connect()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
         if draft.version == 0:
             cursor = db.execute("INSERT OR IGNORE INTO drafts VALUES (?,1,?)", (key, blocks))
         else:
+            db.execute("""INSERT OR IGNORE INTO draft_history
+                          SELECT run_id,version,blocks FROM drafts WHERE run_id=? AND version=?""",
+                       (key, draft.version))
             cursor = db.execute("UPDATE drafts SET blocks=?,version=version+1 WHERE run_id=? AND version=?",
                                 (blocks, key, draft.version))
         if cursor.rowcount != 1:
             raise HTTPException(409, "Another editor saved a newer draft. Reopen it before saving.")
     return {"version": draft.version + 1}
+
+
+@router.get("/history")
+def history(key: str, request: Request):
+    store = request.state.store
+    read(store, key)
+    with closing(store.connect()) as db:
+        return [row["version"] for row in db.execute(
+            "SELECT version FROM draft_history WHERE run_id=? ORDER BY version DESC LIMIT 50", (key,))]
+
+
+@router.get("/history/{version}")
+def previous_version(key: str, version: int, request: Request):
+    store = request.state.store
+    read(store, key)
+    with closing(store.connect()) as db:
+        row = db.execute("SELECT blocks FROM draft_history WHERE run_id=? AND version=?",
+                         (key, version)).fetchone()
+    if row is None:
+        raise HTTPException(404, "Draft revision not found")
+    return Draft(version=version, blocks=json.loads(row["blocks"]))
 
 
 @router.get("/{fmt}")

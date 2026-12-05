@@ -18,6 +18,9 @@ class Store:
                 events TEXT NOT NULL DEFAULT '[]', result TEXT NOT NULL DEFAULT '{}')""")
             db.execute("""CREATE TABLE IF NOT EXISTS drafts (
                 run_id TEXT PRIMARY KEY, version INTEGER NOT NULL, blocks TEXT NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS draft_history (
+                run_id TEXT NOT NULL, version INTEGER NOT NULL, blocks TEXT NOT NULL,
+                PRIMARY KEY (run_id, version))""")
             db.execute("""CREATE TABLE IF NOT EXISTS workspaces (
                 id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE)""")
             db.execute("""CREATE TABLE IF NOT EXISTS documents (
@@ -43,8 +46,6 @@ class Store:
 
     def finish(self, key, status, result):
         with closing(self.connect()) as db, db:
-            db.execute("""CREATE TABLE IF NOT EXISTS drafts (
-                run_id TEXT PRIMARY KEY, version INTEGER NOT NULL, blocks TEXT NOT NULL)""")
             db.execute("UPDATE runs SET status=?,result=? WHERE id=? AND status='running'",
                        (status, json.dumps(result), key))
 
