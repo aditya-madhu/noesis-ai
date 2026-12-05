@@ -1,68 +1,167 @@
+<div align="center">
+
 # NOESIS
+
 **Beyond Search. Into Understanding.**
 
-NOESIS 0.3 is a single-user research workspace for Windows. Give it a question and supporting documents, or choose a public search scope. It saves a brief with source passages you can inspect and export. Extractive research works without an account, an API key, a model download or a network connection after installation.
+A local-first research studio for Windows. Turn documents and public literature into cited evidence briefs you can inspect, edit, and export.
 
-## Start on Windows
-Use Python 3.14, Node.js 24 and pnpm 11.25. The installer creates a repository-local virtual environment, installs locked project dependencies and builds the frontend. It requires internet access during setup. From the repository root run:
+[![Windows CI](https://github.com/aditya-madhu/noesis-ai/actions/workflows/check.yml/badge.svg)](https://github.com/aditya-madhu/noesis-ai/actions/workflows/check.yml)
+[![Latest release](https://img.shields.io/github/v/release/aditya-madhu/noesis-ai)](https://github.com/aditya-madhu/noesis-ai/releases/latest)
+[![MIT license](https://img.shields.io/badge/license-MIT-2e8563)](LICENSE)
+
+[Quick start](#quick-start) · [Research modes](#research-modes) · [Architecture](#architecture) · [Research flow](#research-flow) · [Roadmap](PROJECT_PLAN.md)
+
+</div>
+
+![NOESIS research studio in dark mode with an example inquiry, document import, and run history](docs/images/research-studio.jpg)
+
+## Quick start
+
+**Requirements:** Windows, Git, Python 3.14, Node.js 24, and pnpm 11.25. Installation downloads the pinned project dependencies. Offline document research and extractive briefs work after that with no account, API key, or model download.
 
 ~~~powershell
+git clone https://github.com/aditya-madhu/noesis-ai.git
+cd noesis-ai
 .\scripts\install.ps1
 .\scripts\start.ps1
 ~~~
 
-Open [the research studio](http://127.0.0.1:8765). On an already built checkout, only the startup command is necessary. Ctrl+C stops the server. Use one backend process per data folder.
+Open [http://127.0.0.1:8765](http://127.0.0.1:8765). Choose **Local documents**, paste a passage or import a file, then enter a question and select **Start research**. The default **Extractive brief** keeps the original wording and cites its source.
 
-## Run an inquiry
-1. In **Local documents**, paste a source passage or attach TXT/Markdown files. Write a question using terms relevant to the material.
-2. Select **Extractive brief** for exact matching excerpts. If Ollama has a local model installed, select it to request a synthesis with citations.
-3. Start research. Open **Run history** to revisit a brief, inspect stage events or download PDF, Markdown, standalone HTML or DOCX. PDF downloads use the local Edge browser in headless mode on Windows. Select a source or claim in the interactive evidence graph to inspect it. A zero-match result records the evidence gap.
-4. Choose **Academic search** to send the question to Crossref, arXiv and Europe PMC in parallel. Discovery uses up to five abstracts per index, merges duplicates by DOI, and compares up to three open-access papers using their Europe PMC full text. The comparison labels each excerpt with its original section. Papers with unavailable full text are labeled Abstract only. A low-evidence run can make one additional Crossref query.
-5. Choose **Web search** to use a local SearXNG service and extract up to three public HTTPS pages with Trafilatura. The local instance forwards the question to its configured search engines.
+Later launches only need `.\scripts\start.ps1`. Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop the server.
 
-## Use private workspaces and the document library
+## Research modes
 
-Use the workspace picker to create a named workspace and switch between projects. Each workspace has its own history, documents, drafts and vector index. All workspaces are available to the same local OS user.
+| Mode | What it does | What it needs |
+| --- | --- | --- |
+| **Local documents** | Search PDF, DOCX, Markdown, and TXT. Scanned PDF pages use local OCR and retain page-level citations. | The base install. MiniLM is optional for semantic search. |
+| **Academic search** | Query Crossref, arXiv, and Europe PMC in parallel. Compare methods, findings, and limitations using available Europe PMC full text or labeled abstracts. | Internet access. |
+| **Web search** | Discover pages through SearXNG and extract passages from public HTTPS pages. | A local JSON-enabled SearXNG instance. Docker is optional. |
 
-In Local documents, import a text-based PDF, DOCX, Markdown or UTF-8 text file into the document library and select it for the inquiry. PDF citations include the original page number. Imports are limited to 8 MiB per file and 100 PDF pages. Pages without embedded text go through local OCR and carry an OCR label in citations. Split scans into files with at most 20 pages that need OCR. OCR is intended for printed text. Scan quality affects recognition. Library text and generated embeddings persist in the local data folder. The original uploaded file is processed in memory.
+Completed inquiries include source excerpts, agent activity, an interactive evidence graph, and PDF, Markdown, HTML, and DOCX exports. You can add follow-up questions, edit a report in TipTap, and recover earlier saved drafts. Named workspaces keep their libraries, runs, and drafts separate. The **Data lab** visualizes local CSVs and computes descriptive statistics and associations.
 
-For semantic search, download and verify the pinned MiniLM model once and refresh the studio:
+<details>
+<summary>See a completed evidence brief</summary>
+
+![NOESIS evidence brief with a cited passage, report exports, agent activity, and an evidence graph](docs/images/evidence-brief.jpg)
+
+<sub>Actual screenshots of NOESIS 0.3 using a sample inquiry in an isolated local workspace.</sub>
+
+</details>
+
+## Architecture
+
+The dashed connections show optional internet access. The workspace, document processing, report generation, and model inference run on the local machine.
+
+~~~mermaid
+flowchart LR
+    subgraph Local["Windows machine"]
+        direction TB
+        UI["Research studio<br/>React · TypeScript · Vite"]
+        API["Loopback API<br/>FastAPI"]
+        Engine["Research engine<br/>LangGraph"]
+        Library["Document worker<br/>Docling Parse · RapidOCR"]
+        Store[("Workspace data<br/>SQLite · Qdrant")]
+        Model["Optional synthesis<br/>Local Ollama"]
+        Search["Optional web discovery<br/>Local SearXNG"]
+
+        UI --> API
+        API --> Engine
+        API --> Library
+        API --> Store
+        Library --> Store
+        Engine --> Store
+        Engine --> Model
+        Engine --> Search
+    end
+
+    Papers["Crossref · arXiv · Europe PMC"]
+    Web["Search engines and public pages"]
+    Engine -. Academic queries .-> Papers
+    Search -. Search queries .-> Web
+    Engine -. Page retrieval .-> Web
+
+    classDef ui fill:#d5f5e5,stroke:#3d8069,color:#123829;
+    classDef local fill:#e5f0f7,stroke:#547990,color:#153049;
+    classDef external fill:#f7eddc,stroke:#9a7847,color:#49331c;
+    class UI,Engine ui;
+    class API,Library,Store,Model,Search local;
+    class Papers,Web external;
+~~~
+
+## Research flow
+
+~~~mermaid
+flowchart TD
+    Start(["Question + research scope"]) --> Plan["Plan the inquiry"]
+    Plan --> Retrieve["Retrieve and rank source passages"]
+    Retrieve --> Gap{"Academic scope with low evidence<br/>and the extra search still available?"}
+    Gap -- Yes --> SearchAgain["Run one broader academic search"]
+    SearchAgain --> Retrieve
+    Gap -- No --> Evidence{"Model selected and evidence found?"}
+    Evidence -- No --> Report["Save evidence brief and report gaps"]
+    Evidence -- Yes --> Draft["Draft cited claims with local Ollama"]
+    Draft --> Verify["Check quotations and review claim support"]
+    Verify -- "Revision available" --> Revise["Revise once, then recheck"]
+    Revise --> Verify
+    Verify -- "Review finished" --> Report
+    Report --> Use(["Inspect · Follow up · Edit · Export"])
+
+    classDef primary fill:#d5f5e5,stroke:#3d8069,color:#123829;
+    classDef decision fill:#f7eddc,stroke:#9a7847,color:#49331c;
+    class Start,Report,Use primary;
+    class Gap,Evidence decision;
+~~~
+
+Runs show progress and can be cancelled. The verifier checks quotation provenance and optionally uses the local model to assess claim support. Review source passages before relying on conclusions.
+
+## Optional setup
+
+<details>
+<summary><strong>Ollama</strong> · Local AI synthesis and claim review</summary>
+
+Install and start [Ollama](https://ollama.com/) separately. Set `OLLAMA_NO_CLOUD=1` in the Ollama service environment and restart it if you want Ollama's cloud features disabled. Open **Local models**, download `qwen3:1.7b`, then select it under **Synthesis** when starting a run. Model downloads contact Ollama's registry. Inference uses the local Ollama service on port 11434.
+
+`qwen3:1.7b` uses a roughly 1.4 GB download and completed a cited inquiry on an RTX 3050 Laptop GPU with 4 GiB VRAM at a 4,096-token context. `qwen3:4b-instruct` is also available in the model panel and downloads roughly 2.5 GB. Context and runtime buffers need additional memory. Use **Unload** to release model memory while keeping its downloaded weights. [Ollama model catalog](https://ollama.com/library/qwen3/tags)
+
+</details>
+
+<details>
+<summary><strong>MiniLM</strong> · Offline semantic search</summary>
+
+Run the setup once, then refresh the studio and enable **Semantic search** when selecting library documents. The script verifies the pinned MiniLM weights. Sentence Transformers runs on the CPU and the local Qdrant index is reused on later runs.
 
 ~~~powershell
 .\.venv\Scripts\python scripts/setup_embeddings.py
 ~~~
 
-Choose Semantic search alongside the selected documents. Sentence Transformers runs on the CPU and Qdrant stores embeddings locally. The first semantic run indexes the selected files. Subsequent runs reuse the index. Lexical document research requires no model download.
+</details>
 
-## Follow up and edit
-From a completed brief, submit a follow-up to reuse the questions and saved passages from up to four previous inquiries in the same chain. A linked run records the result. Follow-ups stay local, including when the parent came from internet search.
+<details>
+<summary><strong>SearXNG</strong> · General web search</summary>
 
-Choose **Edit report draft** to open a TipTap copy of the brief. Edit the text, apply headings, bold or italics, then **Save draft** before navigating. Saved drafts have their own Markdown, HTML and Word downloads. The original evidence and citations remain available for review. Use Draft history to reopen an earlier save as an editable draft. Concurrent saves check a version counter and report a conflict if another tab saved first. User edits are not automatically verified against sources.
-
-## Analyze a CSV
-Open **Data lab**, paste a CSV with a header or attach a file, and choose **Analyze CSV**. The local analysis accepts up to 10,000 rows and 40 columns. Empty cells count as missing. The table shows the mean, median and sample standard deviation for each fully numeric column. For the first two nonconstant numeric columns with at least three paired values it also reports the fitted linear slope and Spearman rank correlation. Plotly displays up to 500 evenly spaced rows. CSV contents are processed in memory.
-
-## Optional local services
-**Ollama.** Install Ollama separately with your approval. For stricter operational isolation, set `OLLAMA_NO_CLOUD=1` in the Ollama service environment and restart Ollama. The application uses the loopback service on port 11434 and checks model metadata before sending evidence. Open **Local models** to download a supported model or check one already installed. Downloads contact Ollama's public registry and display progress. Choose **Unload** to release a resident model from memory while keeping its installed weights. The model receives evidence as untrusted data and has no tools. A failed quotation check can trigger one revision.
-
-The development machine has a Ryzen 7 6800H, 15.19 GiB usable RAM and an RTX 3050 Laptop GPU with 4 GiB VRAM. Start with qwen3:1.7b (1.4 GB weights) and the configured 4,096-token context. qwen3:4b-instruct (2.5 GB weights) is an alternative to benchmark once the smaller model runs. Context, buffers and the display consume additional VRAM. The 1.7B model completed a cited browser inquiry at this context size. Ollama reported 100% GPU placement. The 4B model is a capacity estimate and has not been benchmarked here. [Ollama model catalog](https://ollama.com/library/qwen3/tags)
-
-**SearXNG.** Docker is optional and only used by the bundled general web search setup. Offline documents, local AI and public academic search work without it. If a compatible SearXNG instance is already listening on port 8080 with JSON enabled, NOESIS can use it directly. With Docker Compose already installed, run these commands in the repository root. Docker pulls the SearXNG image on first use. Port 8080 is bound to loopback. The environment variable holds a server signing secret generated on this device.
+NOESIS uses a JSON-enabled SearXNG instance at `127.0.0.1:8080`. If you use the included Compose configuration, run the following from the repository root with Docker Compose installed.
 
 ~~~powershell
 $env:SEARXNG_SECRET = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
 docker compose up -d
 ~~~
 
-Use `docker compose down` to stop it. The image currently follows the upstream latest tag. Pin a tested digest before distributing a deployment.
+Stop the service with `docker compose down`. The Compose file follows the upstream image tag. The studio shows **SearXNG offline** until it detects a running instance. The bundled deployment still needs an end-to-end test.
 
-## Data and security
-SQLite stores questions, selected evidence, source URLs, events, status and report claims in `~/.noesis/workspace.db`. Set `NOESIS_DATA` to another private folder before startup. To back up or restore, stop NOESIS and copy the whole data folder. The database and document index are plaintext and inherits the user's Windows profile permissions. For sensitive material use an encrypted volume. Text imported through the document library persists until the workspace data is removed. Text attached directly to an inquiry stays in memory unless selected for evidence or report output.
+</details>
 
-The API binds to loopback, checks Host and browser Origin, requires JSON for writes and limits body sizes. Local programs running as the user can access it. Public page retrieval accepts public IPv4 HTTPS destinations, checks DNS results and connects to a checked address with hostname validation. It declines redirects, compressed pages, custom ports and non-HTML content. Research is limited to three concurrent runs with a 160-second deadline for extractive runs and a 540-second deadline for runs that use local synthesis. The verifier checks known source IDs and contiguous quotations. A valid quotation can still accompany an incorrect interpretation.
+## Data and limits
 
-## Development and verification
-The backend is in `noesis/`. LangGraph orchestrates discovery, ranking, gap detection, synthesis and citation checks. SQLite keeps terminal results stable across cancellation and restart. React, TypeScript, Vite and Tailwind implement the interface in `src/`. All browser assets are served locally. The production build is served by FastAPI. For development use `pnpm run dev` alongside the backend.
+- **Local workspace.** NOESIS listens on loopback and stores plaintext workspace data under `~/.noesis` by default. Set `NOESIS_DATA` before startup to change the location. To back up, stop NOESIS and copy the entire data directory. Use one backend process per data directory.
+- **Internet research.** Academic and web providers receive public search queries. Imported documents are processed locally. Queries, selected evidence, revisions, and indexed library text can persist on disk. Treat the data directory as private.
+- **Document and CSV limits.** Imports allow up to 8 MiB per file, 100 PDF pages, and 20 pages that require OCR. OCR works best with clean printed text. The data lab accepts up to 10,000 CSV rows and 40 columns. PDF export uses local Microsoft Edge on Windows.
+- **Retrieval limits.** Public page retrieval checks DNS and restricts requests to public HTTPS addresses on port 443. Redirects and compressed responses are declined. Independent security review and sustained load testing remain open. [Project plan](PROJECT_PLAN.md)
+
+## Development
+
+The FastAPI backend lives in [`noesis/`](noesis/), the React frontend in [`src/`](src/), and the Windows scripts in [`scripts/`](scripts/). For frontend development, run `pnpm run dev` alongside the local backend.
 
 ~~~powershell
 .\.venv\Scripts\python -m unittest discover -s tests -v
@@ -71,4 +170,4 @@ pnpm run build
 .\.venv\Scripts\python -m noesis.benchmark --review-model qwen3:1.7b
 ~~~
 
-GitHub Actions is configured to install, build and test on Windows for pushes and pull requests. The local Git repository is ready for an owner-selected GitHub remote. No remote is required to run NOESIS. See [the roadmap and release evidence](PROJECT_PLAN.md) for verification and unfinished modules. MIT licensed.
+[Releases](https://github.com/aditya-madhu/noesis-ai/releases) · [Windows CI](https://github.com/aditya-madhu/noesis-ai/actions/workflows/check.yml) · [Roadmap and verification](PROJECT_PLAN.md) · [MIT license](LICENSE)
