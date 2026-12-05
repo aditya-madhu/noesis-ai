@@ -611,3 +611,5 @@ blockquote {
 .tiptap{border:1px solid var(--edge);padding:20px;margin:16px 0;max-height:55vh;overflow:auto;border-radius:6px;background:var(--input)}
 .tiptap h1{font-size:30px}.tiptap h2{font-size:24px}.tiptap h3{font-size:19px}.tiptap p{margin:8px 0}
 @media print{.draft .tools,.draft header,.draft .exports,.draft ~ .columns{display:none}.draft,.tiptap{max-height:none;overflow:visible;border:0;background:white;color:black}}
+
+.library{border:1px solid var(--edge);border-radius:8px;padding:12px;margin-bottom:16px}.library label{display:flex;align-items:center;gap:8px}.library input[type=checkbox]{accent-color:var(--mint)}

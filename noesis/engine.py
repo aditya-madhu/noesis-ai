@@ -4,7 +4,8 @@ from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from . import providers, web
+from . import providers, review, web
+from .comparison import compare
 
 STOP = set("a an the of in for how what why which is are and do does to on with from can about".split())
 
@@ -50,6 +51,9 @@ def validate(claims, evidence):
 
 class State(TypedDict, total=False):
     question: str
+    plan: dict
+    papers: list
+    semantic_hits: list
     context: str
     mode: str
     model: str
@@ -61,19 +65,30 @@ class State(TypedDict, total=False):
 
 
 def workflow(log):
+    async def plan(s):
+        queries = {}
+        if s["mode"] in ("academic", "web") and s["model"]:
+            try:
+                queries = await review.plan(s["model"], s["question"])
+                log("Search plan: " + queries["search"])
+            except Exception:
+                log("Planner unavailable. Using the original research question.")
+        return {"plan": queries}
+
     async def discover(s):
+        query = s["plan"].get("search", s["question"])
         sources = list(s["sources"])
         gaps = []
         plans = {"academic": "three academic indexes", "local": "local documents", "web": "local SearXNG search"}
         log("Planner selected " + plans[s["mode"]])
         if s["mode"] == "web":
-            pages, skipped = await web.search(s["question"])
+            pages, skipped = await web.search(query)
             sources.extend(pages)
             log(f"Web reader extracted {len(pages)} pages")
             if skipped:
                 gaps.append(f"{skipped} search results could not be safely retrieved or extracted.")
         if s["mode"] == "academic":
-            results = await asyncio.gather(*(p(s["question"]) for p in
+            results = await asyncio.gather(*(p(query) for p in
                 (providers.crossref, providers.arxiv, providers.europe)), return_exceptions=True)
             for name, result in zip(("Crossref", "arXiv", "Europe PMC"), results):
                 if isinstance(result, Exception):
@@ -87,6 +102,13 @@ def workflow(log):
 
     async def retrieve(s):
         evidence = rank(s["question"], s["sources"])
+        if s.get("semantic_hits"):
+            hits = [dict(title=h["title"], quote=h["text"], url="") for h in s["semantic_hits"]]
+            combined = hits[:4] + evidence + hits[4:]
+            unique = {}
+            for hit in combined:
+                unique.setdefault((hit["title"], hit["quote"]), hit)
+            evidence = [dict(hit, id=n) for n, hit in enumerate(list(unique.values())[:8], 1)]
         if not evidence and s.get("context"):
             evidence = rank(s["context"], s["sources"])
         log(f"Retriever selected {len(evidence)} matching excerpts")
@@ -107,7 +129,7 @@ def workflow(log):
         extra = []
         if keywords:
             try:
-                extra = await providers.crossref(" ".join(keywords))
+                extra = await providers.crossref(s["plan"].get("gap_search", " ".join(keywords)))
             except Exception as exc:
                 gaps.append("Additional Crossref search unavailable (" + type(exc).__name__ + ")")
         return {"rounds": 2, "sources": s["sources"] + extra, "gaps": gaps}
@@ -120,23 +142,31 @@ def workflow(log):
             prompt = s["question"]
             if s.get("context"):
                 prompt = "Prior question: " + s["context"] + "\nFollow-up: " + prompt
-            proposed = await providers.synthesis(prompt, s["evidence"], s["model"])
-            claims = validate(proposed, s["evidence"])
-            if isinstance(proposed, list) and proposed and len(claims) < len(proposed):
-                log("Critic requested one revision for unsupported citations")
-                revised = await providers.synthesis(prompt, s["evidence"], s["model"], revision=True)
-                claims = validate(revised, s["evidence"]) or claims
-            if not claims:
-                gaps.append("The writer returned no claims with valid quotations.")
-            elif len(claims) < len(proposed):
-                gaps.append("The citation check removed claims with invalid references.")
+            try:
+                for attempt in range(2):
+                    proposed = await providers.synthesis(prompt, s["evidence"], s["model"], revision=bool(attempt))
+                    cited = validate(proposed, s["evidence"])
+                    reviewed = await review.supported(s["model"], cited, s["evidence"])
+                    if len(reviewed) > len(claims):
+                        claims = reviewed
+                    if not proposed or len(reviewed) == len(proposed):
+                        break
+                    if attempt == 0:
+                        log("Critic requested revision after checking citation and meaning")
+                if not claims:
+                    gaps.append("No generated claim passed the citation and support checks.")
+                elif len(reviewed) < len(proposed):
+                    gaps.append("The verifier removed unsupported claims.")
+            except Exception as exc:
+                gaps.append("Local model review was interrupted (" + type(exc).__name__ + "). See original evidence.")
         log("Verifier checked source identifiers and quotations")
-        return {"claims": claims, "gaps": gaps}
+        papers = compare(s["sources"], s["evidence"]) if s["mode"] == "academic" else []
+        return {"claims": claims, "gaps": gaps, "papers": papers}
 
     graph = StateGraph(State)
-    for name, fn in (("discover", discover), ("retrieve", retrieve), ("expand", expand), ("write", write)):
+    for name, fn in (("plan", plan), ("discover", discover), ("retrieve", retrieve), ("expand", expand), ("write", write)):
         graph.add_node(name, fn)
-    for left, right in ((START, "discover"), ("discover", "retrieve"), ("expand", "retrieve"), ("write", END)):
+    for left, right in ((START, "plan"), ("plan", "discover"), ("discover", "retrieve"), ("expand", "retrieve"), ("write", END)):
         graph.add_edge(left, right)
     graph.add_conditional_edges("retrieve", next_stage, {"expand": "expand", "write": "write"})
     return graph.compile()

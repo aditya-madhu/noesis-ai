@@ -1,3 +1,4 @@
+import { DocumentLibrary } from "./DocumentLibrary";
 import {lazy,Suspense} from "react";
 import { EvidenceGraph } from "./EvidenceGraph";
 import { DataLab } from "./DataLab";
@@ -19,6 +20,7 @@ type Report = Run & {
   result: {
     claims?: { claim: string; id: number }[];
     evidence?: { title: string; url: string; id: number; quote: string }[];
+    papers?: {id:number,title:string,method:string,finding:string,limitation:string}[];
     gaps?: string[];
     parent_id?: string;
     model?: string;
@@ -48,6 +50,8 @@ async function api(path: string, body?: unknown) {
 }
 const ReportEditor=lazy(()=>import("./ReportEditor").then(m=>({default:m.ReportEditor})));
 function App() {
+  const [documents,setDocuments] = useState<string[]>([]);
+  const [semantic,setSemantic] = useState(false);
   const [editing,setEditing]=useState(false);
   const [followup, ask] = useState("");
   const [view, go] = useState<View>("Studio"),
@@ -127,6 +131,8 @@ function App() {
         question,
         mode,
         model,
+        documents: mode === "local" ? documents : [],
+        semantic: mode === "local" && documents.length > 0 && semantic,
         sources: mode === "local" ? sources : [],
       });
       open(r.id);
@@ -279,10 +285,11 @@ function App() {
                   </fieldset>
                   {mode === "local" ? (
                     <>
+                      <DocumentLibrary selected={documents} select={setDocuments} semantic={semantic} setSemantic={setSemantic}/>
                       <label htmlFor="notes">Source material</label>
                       <textarea
                         id="notes"
-                        required={!files.length}
+                        required={!files.length && !documents.length}
                         rows={3}
                         maxLength={30000}
                         placeholder="Paste a passage or attach a document below…"
@@ -413,6 +420,9 @@ function App() {
                           {c.claim} [S{c.id}]
                         </p>
                       ))}
+                      {!!report.result.papers?.length && <details><summary>Compare academic papers</summary><div className="tablewrap"><table>
+                        <thead><tr>{["Paper","Method","Finding","Limitation"].map(t=><th key={t}>{t}</th>)}</tr></thead>
+                        <tbody>{report.result.papers.map(p=><tr key={p.id}><th>[S{p.id}] {p.title}</th>{[p.method,p.finding,p.limitation].map((v,i)=><td key={i}>{v||"No matching statement in abstract"}</td>)}</tr>)}</tbody></table></div></details>}
                       {report.result.evidence?.map((e) => (
                         <article key={e.id}>
                           <small>SOURCE {e.id}</small>

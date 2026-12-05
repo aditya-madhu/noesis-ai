@@ -13,6 +13,7 @@ from langsmith import tracing_context
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from . import library
 from .drafts import router as draft_router
 from .exports import report_docx, report_html
 from .engine import workflow
@@ -35,14 +36,22 @@ class Inquiry(BaseModel):
     parent_id: str = Field(default="", pattern=r"^(?:[a-f0-9]{32})?$")
     question: str = Field(min_length=3, max_length=600)
     mode: Literal["local", "academic", "web"] = "local"
+    documents: list[str] = Field(default_factory=list, max_length=6)
+    semantic: bool = False
     sources: list[Passage] = Field(default_factory=list, max_length=10)
     model: str = Field(default="", max_length=120, pattern=r"^[a-zA-Z0-9_./:-]*$")
 
     @model_validator(mode="after")
     def check_sources(self):
+        if self.documents and (self.mode != "local" or self.parent_id):
+            raise ValueError("Library documents can only be used for local inquiries.")
+        if self.semantic and not self.documents:
+            raise ValueError("Select library documents for semantic search.")
+        if any(not re.fullmatch(r"[0-9a-f]{64}", key) for key in self.documents):
+            raise ValueError("Invalid document identifier.")
         if self.parent_id and (self.mode != "local" or self.sources):
             raise ValueError("Follow-ups use only the parent run's evidence.")
-        if self.mode == "local" and not self.sources and not self.parent_id:
+        if self.mode == "local" and not self.sources and not self.parent_id and not self.documents:
             raise ValueError("Attach a document or paste source text.")
         return self
 
@@ -82,6 +91,8 @@ def create_app(folder=None):
 
     app = FastAPI(title="NOESIS", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.include_router(draft_router)
+    app.include_router(library.library_router())
+    index_slot = asyncio.Semaphore(1)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 
     @app.middleware("http")
@@ -92,7 +103,8 @@ def create_app(folder=None):
             return JSONResponse({"detail": "Cross-origin request blocked"}, 403)
         if req.method == "POST":
             length = req.headers.get("content-length", "")
-            if not length.isascii() or not length.isdigit() or len(length) > 8 or int(length) > 1_300_000:
+            limit = 11_200_000 if req.url.path == "/api/library" else 1_300_000
+            if not length.isascii() or not length.isdigit() or len(length) > 8 or int(length) > limit:
                 return JSONResponse({"detail": "Request size exceeds limit or is unknown"}, 413)
             if req.headers.get("content-type", "").split(";")[0] != "application/json":
                 return JSONResponse({"detail": "JSON required"}, 415)
@@ -157,7 +169,7 @@ def create_app(folder=None):
     async def run(key, inquiry, parent):
         store = app.state.store
         try:
-            async with asyncio.timeout(540 if inquiry.model else 160):
+            async with asyncio.timeout((540 if inquiry.model else 160) + (240 if inquiry.semantic else 0)):
                 if inquiry.model:
                     if inquiry.model not in await local_models():
                         raise ValueError("Selected local model is unavailable")
@@ -168,13 +180,24 @@ def create_app(folder=None):
                 with tracing_context(enabled=False):
                     graph = workflow(lambda event: store.event(key, event))
                     initial = inquiry.model_dump()
+                    if inquiry.documents:
+                        docs = library.selected_documents(store, inquiry.documents)
+                        if inquiry.semantic:
+                            store.event(key, "Searching selected documents with local MiniLM and Qdrant")
+                            async with index_slot:
+                                initial["semantic_hits"] = await library.worker("search", {
+                                    "model": str(library.model_path()), "index": str(store.path.parent / "vectors"),
+                                    "question": inquiry.question, "documents": docs}, 240)
+                        else:
+                            for doc in docs:
+                                initial["sources"].extend(library.chunks(doc))
                     if parent:
                         initial["context"] = parent["question"]
                         initial["sources"] = [dict(title=e["title"], text=e["quote"], url=e["url"])
                                               for e in parent["result"]["evidence"]]
                         store.event(key, "Opened cited passages from the parent inquiry")
-                    state = await graph.ainvoke(initial, {"recursion_limit": 8})
-                result = {k: state[k] for k in ("claims", "evidence", "gaps")}
+                    state = await graph.ainvoke(initial, {"recursion_limit": 10})
+                result = {k: state[k] for k in ("claims", "evidence", "gaps", "papers", "plan")}
                 result["parent_id"] = inquiry.parent_id
                 result["model"] = inquiry.model
                 store.finish(key, "complete", result)

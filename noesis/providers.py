@@ -67,7 +67,7 @@ async def synthesis(question, evidence, model, revision=False):
                    {"role": "user", "content": json.dumps({"question": question, "evidence": evidence})}]}
     if revision:
         payload["messages"][0]["content"] += (
-            " The previous draft failed quotation validation. Revise using only exact contiguous "
+            " The previous draft failed citation or entailment review. Limit each claim to what its passage explicitly supports. Use exact contiguous "
             "quotations from the referenced excerpt. Drop unsupported statements.")
     data = json.loads(await fetch("http://127.0.0.1:11434/api/chat", payload=payload))
     return json.loads(data["message"]["content"]).get("claims", [])

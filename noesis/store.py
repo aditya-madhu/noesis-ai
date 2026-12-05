@@ -18,6 +18,8 @@ class Store:
                 events TEXT NOT NULL DEFAULT '[]', result TEXT NOT NULL DEFAULT '{}')""")
             db.execute("""CREATE TABLE IF NOT EXISTS drafts (
                 run_id TEXT PRIMARY KEY, version INTEGER NOT NULL, blocks TEXT NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS documents (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, page_count INTEGER NOT NULL, pages TEXT NOT NULL)""")
             db.execute("UPDATE runs SET status='interrupted' WHERE status='running'")
 
     def connect(self):

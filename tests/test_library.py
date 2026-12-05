@@ -1,0 +1,74 @@
+import base64
+from io import BytesIO
+import tempfile
+import time
+import unittest
+
+from docx import Document
+from fastapi.testclient import TestClient
+
+from noesis.api import create_app
+from noesis.document_worker import parse
+from noesis.library import chunks
+
+
+def example_pdf():
+    # Hand-authored two-page PDF with a valid xref table and independent page streams.
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+    ]
+    for stream in (6, 7):
+        objects.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 500] /Resources << /Font << /F1 5 0 R >> >> /Contents {stream} 0 R >>".encode())
+    objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    for text in ("Apples grow in orchards.", "The bicycle was stored inside the garage."):
+        content = f"BT /F1 12 Tf 40 450 Td ({text}) Tj ET".encode()
+        objects.append(b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream")
+    data = bytearray(b"%PDF-1.4\n")
+    offsets = [0]
+    for index, obj in enumerate(objects, 1):
+        offsets.append(len(data))
+        data.extend(f"{index} 0 obj\n".encode() + obj + b"\nendobj\n")
+    start = len(data)
+    data.extend(f"xref\n0 {len(offsets)}\n0000000000 65535 f \n".encode())
+    for off in offsets[1:]:
+        data.extend(f"{off:010} 00000 n \n".encode())
+    data.extend(f"trailer\n<< /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF".encode())
+    return bytes(data)
+
+
+class DocumentTests(unittest.TestCase):
+    def test_pdf_import_and_research(self):
+        content = base64.b64encode(example_pdf()).decode()
+        with tempfile.TemporaryDirectory() as directory, TestClient(create_app(directory), base_url="http://localhost") as client:
+            body = {"name": "Transport.pdf", "content": content}
+            imported = client.post("/api/library", json=body)
+            self.assertEqual(imported.status_code, 200, imported.text)
+            key = imported.json()["id"]
+            self.assertEqual(imported.json()["page_count"], 2)
+            self.assertEqual(client.post("/api/library", json=body).json()["id"], key)
+            inquiry = {"documents": [key], "question": "Where was the bicycle stored?"}
+            self.assertEqual(client.post("/api/runs", json=dict(inquiry, mode="academic")).status_code, 422)
+            run = client.post("/api/runs", json=inquiry).json()["id"]
+            for _ in range(100):
+                report = client.get("/api/runs/" + run).json()
+                if report["status"] != "running":
+                    break
+                time.sleep(.02)
+            self.assertEqual(report["result"]["evidence"][0]["title"], "Transport.pdf · page 2")
+            self.assertIn("garage", report["result"]["evidence"][0]["quote"])
+
+    def test_word_tables(self):
+        doc = Document()
+        doc.add_paragraph("Inventory")
+        doc.add_table(1, 1).cell(0, 0).text = "Books"
+        data = BytesIO()
+        doc.save(data)
+        result = parse({"suffix": ".docx", "content": base64.b64encode(data.getvalue())})
+        self.assertEqual([p["text"] for p in result], ["Inventory", "Books"])
+
+    def test_chunk_bounds(self):
+        rows = list(chunks({"name":"file", "pages":[{"text":"abc " * 1000, "label":"p1"}]}))
+        self.assertGreater(len(rows), 1)
+        self.assertTrue(all(0 < len(r["text"]) <= 750 for r in rows))
+
