@@ -51,6 +51,18 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(followup["result"]["parent_id"], record["id"])
         self.assertEqual(followup["result"]["evidence"], record["result"]["evidence"])
 
+    def test_named_workspace_isolation(self):
+        response = self.client.post("/api/workspaces", json={"name": "Field notes"})
+        self.assertEqual(response.status_code, 201)
+        scope = {"workspace": response.json()["id"]}
+        response = self.client.post("/api/runs", params=scope, json={
+            "question": "What moves heat?", "sources": [{"title": "Notes", "text": "A pump moves heat."}]})
+        self.assertEqual(response.status_code, 202)
+        key = response.json()["id"]
+        self.assertEqual(self.client.get("/api/runs/" + key).status_code, 404)
+        self.assertEqual(self.client.get("/api/runs").json(), [])
+        self.assertEqual(self.client.get("/api/runs", params=scope).json()[0]["id"], key)
+
     def test_boundaries(self):
         self.assertEqual(self.client.post("/api/runs", json={"question":"empty"}).status_code, 422)
         self.assertEqual(self.client.post("/api/runs", json={}, headers={"origin":"https://outside.invalid"}).status_code, 403)

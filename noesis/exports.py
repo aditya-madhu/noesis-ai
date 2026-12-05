@@ -18,6 +18,12 @@ def sections(record):
         yield "quote", item["quote"]
         if item["url"]:
             yield "text", item["url"]
+    if result.get("papers"):
+        yield "section", "Academic comparison"
+        for paper in result["papers"]:
+            yield "heading", f"[S{paper['id']}] {paper['title']}"
+            for field in ("method", "finding", "limitation"):
+                yield "text", field.title() + ": " + (paper[field] or "No matching statement in abstract")
     if result["gaps"]:
         yield "section", "Limitations"
         for gap in result["gaps"]:

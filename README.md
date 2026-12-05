@@ -1,7 +1,7 @@
 # NOESIS
 **Beyond Search. Into Understanding.**
 
-NOESIS 0.1 is a single-user research workspace for Windows. Give it a question and supporting documents, or choose a public search scope. It saves a brief with source passages you can inspect and export. Extractive research works without an account, an API key, a model download or a network connection after installation.
+NOESIS 0.2 is a single-user research workspace for Windows. Give it a question and supporting documents, or choose a public search scope. It saves a brief with source passages you can inspect and export. Extractive research works without an account, an API key, a model download or a network connection after installation.
 
 ## Start on Windows
 Use Python 3.14, Node.js 24 and pnpm 11.25. The installer creates a repository-local virtual environment, installs locked project dependencies and builds the frontend. It requires internet access during setup. From the repository root run:
@@ -16,9 +16,23 @@ Open [the research studio](http://127.0.0.1:8765). On an already built checkout,
 ## Run an inquiry
 1. In **Local documents**, paste a source passage or attach TXT/Markdown files. Write a question using terms relevant to the material.
 2. Select **Extractive brief** for exact matching excerpts. If Ollama has a local model installed, select it to request a synthesis with citations.
-3. Start research. Open **Run history** to revisit a brief, inspect stage events or download Markdown, standalone HTML or DOCX. Print / PDF opens the browser print dialog. Select a source or claim in the interactive evidence graph to inspect it. A zero-match result records the evidence gap.
+3. Start research. Open **Run history** to revisit a brief, inspect stage events or download PDF, Markdown, standalone HTML or DOCX. PDF downloads use the local Edge browser in headless mode on Windows. Select a source or claim in the interactive evidence graph to inspect it. A zero-match result records the evidence gap.
 4. Choose **Academic search** to send the question to Crossref, arXiv and Europe PMC in parallel. Discovery uses up to five abstracts per index. A low-evidence run can make one additional Crossref query.
 5. Choose **Web search** to use a local SearXNG service and extract up to three public HTTPS pages with Trafilatura. The local instance forwards the question to its configured search engines.
+
+## Use private workspaces and the document library
+
+Use the workspace picker to create a named workspace and switch between projects. Each workspace has its own history, documents, drafts and vector index. All workspaces are available to the same local OS user.
+
+In Local documents, import a text-based PDF, DOCX, Markdown or UTF-8 text file into the document library and select it for the inquiry. PDF citations include the original page number. Imports are limited to 8 MiB per file and 100 PDF pages. Image-only PDFs require OCR and are currently unsupported. Library text and generated embeddings persist in the local data folder. The original uploaded file is processed in memory.
+
+For semantic search, download and verify the pinned MiniLM model once and refresh the studio:
+
+~~~powershell
+.\.venv\Scripts\python scripts/setup_embeddings.py
+~~~
+
+Choose Semantic search alongside the selected documents. Sentence Transformers runs on the CPU and Qdrant stores embeddings locally. The first semantic run indexes the selected files. Subsequent runs reuse the index. Lexical document research requires no model download.
 
 ## Follow up and edit
 From a completed brief, submit a follow-up to reuse its saved passages and immediate question context. A linked run records the result. Follow-ups stay local, including when the parent came from internet search.
@@ -33,7 +47,7 @@ Open **Data lab**, paste a CSV with a header or attach a file, and choose **Anal
 
 The development machine has a Ryzen 7 6800H, 15.19 GiB usable RAM and an RTX 3050 Laptop GPU with 4 GiB VRAM. Start with qwen3:1.7b (1.4 GB weights) and the configured 4,096-token context. qwen3:4b-instruct (2.5 GB weights) is an alternative to benchmark once the smaller model runs. Context, buffers and the display consume additional VRAM. The 1.7B model completed a cited browser inquiry at this context size. Ollama reported 100% GPU placement. The 4B model is a capacity estimate and has not been benchmarked here. [Ollama model catalog](https://ollama.com/library/qwen3/tags)
 
-**SearXNG.** With Docker Compose already installed, run these commands in the repository root. Docker pulls the SearXNG image on first use. Port 8080 is bound to loopback. The environment variable holds a server signing secret generated on this device.
+**SearXNG.** Docker is optional and only used by the bundled general web search setup. Offline documents, local AI and public academic search work without it. If a compatible SearXNG instance is already listening on port 8080 with JSON enabled, NOESIS can use it directly. With Docker Compose already installed, run these commands in the repository root. Docker pulls the SearXNG image on first use. Port 8080 is bound to loopback. The environment variable holds a server signing secret generated on this device.
 
 ~~~powershell
 $env:SEARXNG_SECRET = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
@@ -43,7 +57,7 @@ docker compose up -d
 Use `docker compose down` to stop it. The image currently follows the upstream latest tag. Pin a tested digest before distributing a deployment.
 
 ## Data and security
-SQLite stores questions, selected evidence, source URLs, events, status and report claims in `~/.noesis/workspace.db`. Set `NOESIS_DATA` to another private folder before startup. To back up or restore, stop NOESIS and copy the whole data folder. The database is plaintext and inherits the user's Windows profile permissions. For sensitive material use an encrypted volume. Full uploaded text stays in memory unless it appears in selected evidence or report output.
+SQLite stores questions, selected evidence, source URLs, events, status and report claims in `~/.noesis/workspace.db`. Set `NOESIS_DATA` to another private folder before startup. To back up or restore, stop NOESIS and copy the whole data folder. The database and document index are plaintext and inherits the user's Windows profile permissions. For sensitive material use an encrypted volume. Text imported through the document library persists until the workspace data is removed. Text attached directly to an inquiry stays in memory unless selected for evidence or report output.
 
 The API binds to loopback, checks Host and browser Origin, requires JSON for writes and limits body sizes. Local programs running as the user can access it. Public page retrieval accepts public IPv4 HTTPS destinations, checks DNS results and connects to a checked address with hostname validation. It declines redirects, compressed pages, custom ports and non-HTML content. Research is limited to three concurrent runs with a 160-second deadline for extractive runs and a 540-second deadline for runs that use local synthesis. The verifier checks known source IDs and contiguous quotations. A valid quotation can still accompany an incorrect interpretation.
 
@@ -57,4 +71,3 @@ pnpm run build
 ~~~
 
 GitHub Actions is configured to install, build and test on Windows for pushes and pull requests. The local Git repository is ready for an owner-selected GitHub remote. No remote is required to run NOESIS. See [the roadmap and release evidence](PROJECT_PLAN.md) for verification and unfinished modules. MIT licensed.
-

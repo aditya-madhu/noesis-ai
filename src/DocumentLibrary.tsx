@@ -1,3 +1,4 @@
+import {apiURL} from "./workspace";
 import { useEffect, useState } from "react";
 
 type DocumentRecord = { id: string; name: string; page_count: number };
@@ -15,7 +16,7 @@ export function DocumentLibrary({ selected, select, semantic, setSemantic }: Pro
   const [message, setMessage] = useState("");
   useEffect(() => {
     let active = true;
-    fetch("/api/library").then(async response => {
+    fetch(apiURL("/api/library")).then(async response => {
       if (!response.ok) throw Error("Could not open document library.");
       const inventory = await response.json();
       if (active) { setDocuments(inventory.documents); setAvailable(inventory.semantic); }
@@ -34,7 +35,7 @@ export function DocumentLibrary({ selected, select, semantic, setSemantic }: Pro
         reader.onerror = () => reject(Error("Could not read file."));
         reader.readAsDataURL(file);
       });
-      const response = await fetch("/api/library", { method: "POST", headers: {"Content-Type":"application/json"},
+      const response = await fetch(apiURL("/api/library"), { method: "POST", headers: {"Content-Type":"application/json"},
         body: JSON.stringify({name:file.name, content}) });
       const doc = await response.json();
       if (!response.ok) throw Error(typeof doc.detail === "string" ? doc.detail : "Import failed.");

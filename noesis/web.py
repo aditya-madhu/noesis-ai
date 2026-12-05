@@ -42,7 +42,10 @@ async def read_page(hit):
                         raise ValueError("Page exceeds size limit")
     body = await asyncio.to_thread(extract, bytes(data), include_tables=False, include_comments=False)
     if not body:
-        raise ValueError("No readable text")
+        from .render import snapshot_text
+        body = await snapshot_text(bytes(data).decode("utf-8", errors="replace"))
+        if not body:
+            raise ValueError("No readable text in the page snapshot")
     return {"title": str(hit.get("title") or url.host)[:300], "url": str(url), "text": body[:12000]}
 
 

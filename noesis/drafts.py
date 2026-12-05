@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from typing import Literal
 
 from .exports import sections
+from .render import render_pdf
 
 
 class Span(BaseModel):
@@ -48,12 +49,12 @@ def read(store, key):
 
 @router.get("")
 def get(key: str, request: Request):
-    return read(request.app.state.store, key)
+    return read(request.state.store, key)
 
 
 @router.post("")
 def save(key: str, draft: Draft, request: Request):
-    store = request.app.state.store
+    store = request.state.store
     read(store, key)
     blocks = json.dumps([b.model_dump() for b in draft.blocks])
     with closing(store.connect()) as db, db:
@@ -68,8 +69,8 @@ def save(key: str, draft: Draft, request: Request):
 
 
 @router.get("/{fmt}")
-def export(key: str, fmt: Literal["html","docx","md"], request: Request):
-    draft = read(request.app.state.store, key)
+async def export(key: str, fmt: Literal["html","docx","md","pdf"], request: Request):
+    draft = read(request.state.store, key)
     html = ['<!doctype html><html lang="en"><meta charset="utf-8"><title>NOESIS report</title><main>']
     md = []
     doc = Document()
@@ -92,7 +93,15 @@ def export(key: str, fmt: Literal["html","docx","md"], request: Request):
         html.append(f"</{tag}>")
         md.append(line)
     html.append("</main></html>")
-    if fmt == "docx":
+    if fmt == "pdf":
+        if request.app.state.print_slot.locked():
+            raise HTTPException(429, "Another PDF is being exported")
+        async with request.app.state.print_slot:
+            try:
+                data, mime = await render_pdf("".join(html)), "application/pdf"
+            except Exception as exc:
+                raise HTTPException(503, "The local browser PDF renderer is unavailable.") from exc
+    elif fmt == "docx":
         stream = BytesIO()
         doc.save(stream)
         data = stream.getvalue()

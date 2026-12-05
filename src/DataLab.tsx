@@ -1,3 +1,4 @@
+import {apiURL} from "./workspace";
 import { useEffect, useRef, useState } from "react";
 type Result = {
   rows: number;
@@ -79,7 +80,7 @@ export function DataLab({ theme }: { theme: string }) {
     fail("");
     show(null);
     try {
-      const r = await fetch("/api/analyze", {
+      const r = await fetch(apiURL("/api/analyze"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text }),

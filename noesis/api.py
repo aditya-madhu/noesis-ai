@@ -1,5 +1,8 @@
 import asyncio
 import csv
+import sqlite3
+from contextlib import closing
+from uuid import uuid4
 import json
 import re
 from contextlib import asynccontextmanager
@@ -15,10 +18,16 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import library
 from .drafts import router as draft_router
-from .exports import report_docx, report_html
+from .render import render_pdf
+from .exports import report_docx, report_html, sections
 from .engine import workflow
 from .providers import fetch
 from .store import Store
+
+
+class WorkspaceName(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=80)
 
 
 class CsvInput(BaseModel):
@@ -63,26 +72,23 @@ async def local_models():
 
 
 def markdown(run):
-    r = run["result"]
-    def safe(text):
-        # Escape Markdown punctuation and collapse newlines in untrusted source fields.
-        return re.sub(r"([^\w\s])", r"\\\1", " ".join(text.split()))
-
-    lines = ["# " + safe(run["question"]), "", "## Findings"]
-    lines.extend(f"- {safe(c['claim'])} [S{c['id']}]" for c in r.get("claims", []))
-    lines.extend(["", "## Evidence"])
-    for e in r.get("evidence", []):
-        lines.extend([f"### [S{e['id']}] {safe(e['title'])}", "", "> " + safe(e["quote"]), safe(e["url"]), ""])
-    lines.extend(["## Limitations", *r.get("gaps", [])])
-    return "\n".join(lines)
+    prefixes = {"title": "# ", "section": "## ", "heading": "### ", "quote": "> ", "text": ""}
+    lines = []
+    for kind, value in sections(run):
+        escaped = re.sub(r"([\\*_`<>#!|])", r"\\\1", " ".join(value.split()))
+        escaped = escaped.replace("](", r"]\(").replace("][", r"]\[")
+        lines.append(prefixes[kind] + escaped)
+    return "\n\n".join(lines)
 
 
 def create_app(folder=None):
     jobs = {}
+    workspace_stores = {}
 
     @asynccontextmanager
     async def lifespan(app):
         app.state.store = Store(folder)
+        app.state.print_slot = asyncio.Semaphore(1)
         yield
         active = list(jobs.values())
         for task in active:
@@ -108,6 +114,19 @@ def create_app(folder=None):
                 return JSONResponse({"detail": "Request size exceeds limit or is unknown"}, 413)
             if req.headers.get("content-type", "").split(";")[0] != "application/json":
                 return JSONResponse({"detail": "JSON required"}, 415)
+        root = app.state.store
+        scope = req.query_params.get("workspace")
+        if scope:
+            if not re.fullmatch(r"[0-9a-f]{32}", scope):
+                return JSONResponse({"detail": "Invalid workspace"}, 404)
+            if scope not in workspace_stores:
+                with closing(root.connect()) as db:
+                    if not db.execute("SELECT 1 FROM workspaces WHERE id=?", (scope,)).fetchone():
+                        return JSONResponse({"detail": "Unknown workspace"}, 404)
+                workspace_stores[scope] = Store(root.path.parent / "workspaces" / scope)
+            req.state.store = workspace_stores[scope]
+        else:
+            req.state.store = root
         response = await call_next(req)
         response.headers.update({"Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
             "X-Content-Type-Options": "nosniff", "Content-Security-Policy":
@@ -127,6 +146,31 @@ def create_app(folder=None):
         except (ValueError, csv.Error) as exc:
             raise HTTPException(422, str(exc)) from exc
 
+    @app.get("/api/workspaces")
+    def workspaces():
+        with closing(app.state.store.connect()) as db:
+            return [dict(r) for r in db.execute("SELECT id,name FROM workspaces ORDER BY name")]
+
+    @app.post("/api/workspaces", status_code=201)
+    def new_workspace(data: WorkspaceName):
+        key = uuid4().hex
+        try:
+            with closing(app.state.store.connect()) as db, db:
+                db.execute("INSERT INTO workspaces VALUES(?,?)", (key,data.name))
+        except sqlite3.IntegrityError:
+            raise HTTPException(409, "A workspace with that name already exists")
+        return {"id":key, "name":data.name}
+
+    @app.get("/api/search-service")
+    async def search_service():
+        import httpx
+        try:
+            async with httpx.AsyncClient(trust_env=False, timeout=1.5) as client:
+                response = await client.get("http://127.0.0.1:8080/healthz")
+                return {"available": response.is_success and response.text.strip() == "OK"}
+        except httpx.HTTPError:
+            return {"available": False}
+
     @app.get("/api/models")
     async def models():
         try:
@@ -135,30 +179,38 @@ def create_app(folder=None):
             return {"available": False, "models": []}
 
     @app.get("/api/runs")
-    async def history():
-        return app.state.store.list()
+    async def history(request: Request):
+        return request.state.store.list()
 
     @app.get("/api/runs/{key}")
-    async def detail(key: str):
-        record = app.state.store.get(key)
+    async def detail(key: str, request: Request):
+        record = request.state.store.get(key)
         if record is None:
             raise HTTPException(404, "Research run not found")
         return record
 
     @app.get("/api/runs/{key}/markdown")
-    async def export(key: str):
-        record = await detail(key)
+    async def export(key: str, request: Request):
+        record = await detail(key, request)
         if record["status"] != "complete":
             raise HTTPException(409, "Research is unfinished")
         return PlainTextResponse(markdown(record), headers={"Content-Disposition":
             f'attachment; filename="noesis-{key[:8]}.md"'})
 
     @app.get("/api/runs/{key}/export/{fmt}")
-    async def rich_export(key: str, fmt: Literal["html", "docx"]):
-        record = await detail(key)
+    async def rich_export(key: str, request: Request, fmt: Literal["html", "docx", "pdf"]):
+        record = await detail(key, request)
         if record["status"] != "complete":
             raise HTTPException(409, "Research is unfinished")
-        if fmt == "html":
+        if fmt == "pdf":
+            if app.state.print_slot.locked():
+                raise HTTPException(429, "Another PDF is being exported")
+            async with app.state.print_slot:
+                try:
+                    data, mime = await render_pdf(report_html(record)), "application/pdf"
+                except Exception as exc:
+                    raise HTTPException(503, "The local browser PDF renderer is unavailable.") from exc
+        elif fmt == "html":
             data, mime = report_html(record), "text/html"
         else:
             data = await asyncio.to_thread(report_docx, record)
@@ -166,8 +218,7 @@ def create_app(folder=None):
         return Response(data, media_type=mime, headers={"Content-Disposition":
             f'attachment; filename="noesis-{key[:8]}.{fmt}"'})
 
-    async def run(key, inquiry, parent):
-        store = app.state.store
+    async def run(store, key, inquiry, parent):
         try:
             async with asyncio.timeout((540 if inquiry.model else 160) + (240 if inquiry.semantic else 0)):
                 if inquiry.model:
@@ -210,24 +261,24 @@ def create_app(folder=None):
             store.finish(key, "failed", {})
 
     @app.post("/api/runs", status_code=202)
-    async def start(inquiry: Inquiry):
+    async def start(inquiry: Inquiry, request: Request):
         if len(jobs) >= 3:
             raise HTTPException(429, "Three runs are already active")
-        parent = await detail(inquiry.parent_id) if inquiry.parent_id else None
+        parent = await detail(inquiry.parent_id, request) if inquiry.parent_id else None
         if parent and (parent["status"] != "complete" or not parent["result"].get("evidence")):
             raise HTTPException(409, "Follow-up requires a completed brief with evidence")
-        key = app.state.store.create(inquiry.question, inquiry.mode)
-        jobs[key] = asyncio.create_task(run(key, inquiry, parent))
+        key = request.state.store.create(inquiry.question, inquiry.mode)
+        jobs[key] = asyncio.create_task(run(request.state.store, key, inquiry, parent))
         jobs[key].add_done_callback(lambda _: jobs.pop(key, None))
         return {"id": key}
 
     @app.post("/api/runs/{key}/cancel")
-    async def cancel(key: str):
-        await detail(key)
+    async def cancel(key: str, request: Request):
+        await detail(key, request)
         if key in jobs:
-            app.state.store.finish(key, "cancelled", {})
+            request.state.store.finish(key, "cancelled", {})
             jobs[key].cancel()
-        return await detail(key)
+        return await detail(key, request)
 
     dist = Path(__file__).resolve().parents[1] / "dist"
     if dist.is_dir():

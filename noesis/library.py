@@ -50,7 +50,7 @@ def library_router():
 
     @router.get("")
     def inventory(request: Request):
-        with closing(request.app.state.store.connect()) as db:
+        with closing(request.state.store.connect()) as db:
             rows = db.execute("SELECT id,name,page_count FROM documents ORDER BY name,id").fetchall()
         return {"documents": [dict(row) for row in rows], "semantic": (model_path()/".revision").is_file()}
 
@@ -67,7 +67,7 @@ def library_router():
         if len(raw) > 8 * 1024**2:
             raise HTTPException(413, "Choose a file no larger than 8 MiB.")
         key = hashlib.sha256(suffix.encode() + b"\x00" + raw).hexdigest()
-        store = request.app.state.store
+        store = request.state.store
         with closing(store.connect()) as db:
             existing = db.execute("SELECT id,name,page_count FROM documents WHERE id=?", (key,)).fetchone()
             if existing:

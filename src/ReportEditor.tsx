@@ -1,3 +1,4 @@
+import {apiURL} from "./workspace";
 import {useEffect,useRef,useState} from 'react'
 import {Editor,type JSONContent} from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
@@ -9,7 +10,7 @@ export function ReportEditor({id}:{id:string}){
   useEffect(()=>{
     let active=true
     async function load(){
-      const r=await fetch('/api/runs/'+id+'/draft')
+      const r=await fetch(apiURL('/api/runs/'+id+'/draft'))
       if(!r.ok)throw Error('Could not load the draft.')
       const draft=await r.json()
       if(!active||!mount.current)return
@@ -32,14 +33,14 @@ export function ReportEditor({id}:{id:string}){
     const ed=controller.current;if(!ed)return
     wait(true);ed.setEditable(false, false)
     try{const blocks=(ed.getJSON().content||[]).map((b:JSONContent)=>({level:b.type==='heading'?b.attrs?.level:0,spans:(b.content||[]).map(s=>({text:s.text||'',bold:s.marks?.some(m=>m.type==='bold')||false,italic:s.marks?.some(m=>m.type==='italic')||false}))}))
-      const r=await fetch('/api/runs/'+id+'/draft',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({version,blocks})})
+      const r=await fetch(apiURL('/api/runs/'+id+'/draft'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({version,blocks})})
       const data=await r.json();if(!r.ok)throw Error(typeof data.detail==='string'?data.detail:'Draft exceeds editor limits.')
       setVersion(data.version);changed(false);note('Saved draft')
     }catch(e){note(String(e))}finally{ed.setEditable(true, false);wait(false)}
   }
   return <section className="panel draft"><header><h2>Report editor</h2><small aria-live="polite">{status}</small></header>
     <div className="tools"><button onClick={()=>controller.current?.chain().focus().toggleBold().run()}>Bold</button><button onClick={()=>controller.current?.chain().focus().toggleItalic().run()}>Italic</button><button onClick={()=>controller.current?.chain().focus().toggleHeading({level:2}).run()}>Heading</button><button onClick={()=>controller.current?.chain().focus().undo().run()}>Undo</button></div>
-    <div ref={mount}/><div className="exports"><button className="primary" onClick={save} disabled={saving||!dirty}>Save draft</button>{!dirty&&version>0&&['md','html','docx'].map(fmt=><a key={fmt} href={'/api/runs/'+id+'/draft/'+fmt}>Draft {fmt.toUpperCase()}</a>)}</div>
+    <div ref={mount}/><div className="exports"><button className="primary" onClick={save} disabled={saving||!dirty}>Save draft</button>{!dirty&&version>0&&['md','html','docx','pdf'].map(fmt=><a key={fmt} href={apiURL('/api/runs/'+id+'/draft/'+fmt)}>Draft {fmt.toUpperCase()}</a>)}</div>
   </section>
 }
 

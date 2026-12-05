@@ -40,3 +40,17 @@ Add model inventory, explicit local download management, benchmark datasets, mig
 Ollama 0.40.21 and qwen3:1.7b were installed with user approval. Initial model requests exceeded the original read timeout. The released connector requests schema-constrained claims and permits up to 240 seconds per local generation. The entire model-backed run is bounded at 540 seconds. The final browser inquiry completed with the correct latitude range, a source identifier and the exact supporting quotation. Ollama reported 100% GPU placement and 4,096 context tokens on the RTX 3050 Laptop GPU.
 
 The browser also verified that a saved TipTap edit persisted after reopening and that a subsequent edit exposed the saved status and draft download links. These are acceptance checks using a dedicated local test database.
+
+## 0.2 — Offline library and retrieval
+
+- Added named workspaces with scoped history, documents, drafts and Qdrant indexes. Workspace names and IDs route requests to distinct local databases under the data directory.
+- Added bounded Docling Parse PDF text extraction, basic DOCX paragraph and table extraction, and durable text imports. The Windows parser worker has a process memory limit, deadline and document size limits. Verified real two-page PDF import and a page 2 citation in the browser. OCR and advanced layout reconstruction remain open.
+- Added optional MiniLM Sentence Transformers retrieval and persistent Qdrant collections scoped to selected documents. A Windows browser test resolved a paraphrased query about a bike to the bicycle passage on page 2.
+- Added model-assisted public query planning and individual claim review after quotation checks. In a local smoke check, the model accepted a supported quantity and rejected a contradictory color. This check does not establish general verifier accuracy.
+- Added side-by-side academic comparison using verbatim method, finding and limitation cues. Europe PMC returned five abstracts in a live connector retry. Full-text comparison, duplicate detection and held-out evaluation remain open.
+- Added a Playwright fallback that renders one previously retrieved HTML snapshot in a fresh offline context and blocks external resource requests. A local fixture verified rendering of inline script content. Sites that require remote JavaScript or additional network requests may yield limited evidence.
+- Added direct PDF downloads of reports and drafts using the installed browser. The application reports when SearXNG is offline. Docker is optional and was left out of this Windows setup at the user's request.
+- Remaining production work includes multi-turn context beyond the parent inquiry, model lifecycle controls, OCR, broader benchmark coverage, and independent security and load testing. GitHub publication and live Docker-backed SearXNG verification remain pending.
+
+### Verification on Windows — 5 December 2026
+Seventeen automated tests and the production frontend build passed. The browser created a named workspace and completed a local inquiry. An automated isolation check confirmed the default workspace could not list or open that inquiry. Both live PDF download endpoints returned a valid PDF, and Docling Parse recovered the expected cited text from each file. The browser showed the web search scope disabled while SearXNG was offline.

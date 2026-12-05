@@ -1,3 +1,5 @@
+import {WorkspacePicker} from "./WorkspacePicker";
+import {apiURL} from "./workspace";
 import { DocumentLibrary } from "./DocumentLibrary";
 import {lazy,Suspense} from "react";
 import { EvidenceGraph } from "./EvidenceGraph";
@@ -29,7 +31,7 @@ type Report = Run & {
 type View = "Studio" | "Run history" | "Local models" | "Data lab";
 async function api(path: string, body?: unknown) {
   const r = await fetch(
-    "/api/" + path,
+    apiURL("/api/" + path),
     body === undefined
       ? {}
       : {
@@ -50,6 +52,8 @@ async function api(path: string, body?: unknown) {
 }
 const ReportEditor=lazy(()=>import("./ReportEditor").then(m=>({default:m.ReportEditor})));
 function App() {
+  const [webAvailable,setWebAvailable] = useState(false);
+  useEffect(()=>{api("search-service").then(s=>setWebAvailable(s.available)).catch(()=>setWebAvailable(false))},[]);
   const [documents,setDocuments] = useState<string[]>([]);
   const [semantic,setSemantic] = useState(false);
   const [editing,setEditing]=useState(false);
@@ -193,7 +197,7 @@ function App() {
         <div className="brand">
           <i aria-hidden="true">N</i> NOESIS
         </div>
-        <small className="navlabel">WORKSPACE</small>
+        <WorkspacePicker/>
         <nav>
           {(
             ["Studio", "Run history", "Local models", "Data lab"] as View[]
@@ -209,7 +213,7 @@ function App() {
           ))}
         </nav>
         <footer>
-          <span className="dot" /> Local workspace<small>NOESIS / v0.1</small>
+          <span className="dot" /> Local workspace<small>NOESIS / v0.2</small>
         </footer>
       </aside>
       <main>
@@ -263,7 +267,7 @@ function App() {
                       {[
                         ["local", "Local documents", "Private · offline"],
                         ["academic", "Academic search", "Three public indexes"],
-                        ["web", "Web search", "Local SearXNG"],
+                        ["web", "Web search", webAvailable ? "Local SearXNG" : "SearXNG offline"],
                       ].map(([k, t, s]) => (
                         <label
                           key={k}
@@ -271,6 +275,7 @@ function App() {
                         >
                           <input
                             type="radio"
+                            disabled={k==="web" && !webAvailable}
                             name="scope"
                             checked={mode === k}
                             onChange={() => setMode(k)}
@@ -451,20 +456,20 @@ function App() {
                         <div className="exports">
                           <a
                             className="download"
-                            href={"/api/runs/" + id + "/markdown"}
+                            href={apiURL("/api/runs/" + id + "/markdown")}
                           >
                             Download Markdown
                           </a>
-                          {["html", "docx"].map((fmt) => (
+                          {["pdf", "html", "docx"].map((fmt) => (
                             <a
                               key={fmt}
-                              href={"/api/runs/" + id + "/export/" + fmt}
+                              href={apiURL("/api/runs/" + id + "/export/" + fmt)}
                             >
                               {fmt.toUpperCase()}
                             </a>
                           ))}
                           <button onClick={() => window.print()}>
-                            Print / PDF
+                            Print
                           </button>
                         </div>
                       )}
