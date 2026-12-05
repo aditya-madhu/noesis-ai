@@ -95,23 +95,20 @@ flowchart LR
 ~~~mermaid
 flowchart TD
     Start(["Question + research scope"]) --> Plan["Plan the inquiry"]
-    Plan --> Retrieve["Retrieve and rank source passages"]
-    Retrieve --> Gap{"Academic scope with low evidence<br/>and the extra search still available?"}
-    Gap -- Yes --> SearchAgain["Run one broader academic search"]
-    SearchAgain --> Retrieve
-    Gap -- No --> Evidence{"Model selected and evidence found?"}
-    Evidence -- No --> Report["Save evidence brief and report gaps"]
-    Evidence -- Yes --> Draft["Draft cited claims with local Ollama"]
-    Draft --> Verify["Check quotations and review claim support"]
-    Verify -- "Revision available" --> Revise["Revise once, then recheck"]
-    Revise --> Verify
-    Verify -- "Review finished" --> Report
-    Report --> Use(["Inspect · Follow up · Edit · Export"])
+    Plan --> Retrieve["Retrieve and rank evidence"]
+    Retrieve -- "Low academic evidence" --> Expand["Broaden the search once"]
+    Expand --> Retrieve
+    Retrieve --> Brief["Build the evidence brief"]
+    Brief -- "Extractive mode or no matches" --> Save["Save citations, evidence, and gaps"]
+    Brief -- "Local model selected with evidence" --> Verify["Draft and verify claims"]
+    Verify -- "Revise once if needed" --> Verify
+    Verify --> Save
+    Save --> Use(["Inspect · Follow up · Edit · Export"])
 
     classDef primary fill:#d5f5e5,stroke:#3d8069,color:#123829;
-    classDef decision fill:#f7eddc,stroke:#9a7847,color:#49331c;
-    class Start,Report,Use primary;
-    class Gap,Evidence decision;
+    classDef optional fill:#f7eddc,stroke:#9a7847,color:#49331c;
+    class Start,Save,Use primary;
+    class Expand,Verify optional;
 ~~~
 
 Runs show progress and can be cancelled. The verifier checks quotation provenance and optionally uses the local model to assess claim support. Review source passages before relying on conclusions.
