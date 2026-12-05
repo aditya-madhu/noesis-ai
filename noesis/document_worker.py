@@ -33,13 +33,27 @@ def parse(data):
                 word_cells_content_level=ContentLevel.SKIP, shapes_content_level=ContentLevel.SKIP,
                 bitmaps_content_level=ContentLevel.SKIP,
                 line_cells_content_level=ContentLevel.COMPUTE_AND_MATERIALIZE))
+        extracted = {}
+        missing = []
         try:
             if doc.number_of_pages() > 100:
                 raise ValueError("PDFs are limited to 100 pages.")
             for number, page in doc.iterate_pages():
-                add(f"page {number}", "\n".join(cell.text for cell in page.textline_cells))
+                text = "\n".join(cell.text for cell in page.textline_cells).strip()
+                if text:
+                    extracted[number] = (f"page {number}", text)
+                else:
+                    missing.append(number)
         finally:
             doc.unload()
+        if missing:
+            if len(missing) > 20:
+                raise ValueError("Split scans into files with at most 20 pages that need OCR.")
+            from .ocr import recover_pages
+            for number, text in recover_pages(raw, missing):
+                extracted[number] = (f"page {number} (OCR)", text)
+        for number in sorted(extracted):
+            add(*extracted[number])
     elif suffix == ".docx":
         from docx import Document
         with ZipFile(BytesIO(raw)) as archive:
@@ -55,7 +69,7 @@ def parse(data):
     else:
         add("text", raw.decode("utf-8-sig"))
     if not pages:
-        raise ValueError("No readable text found. Image-only scans require OCR.")
+        raise ValueError("No readable text found. Check the scan quality or file encoding.")
     return pages
 
 

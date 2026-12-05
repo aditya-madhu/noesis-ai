@@ -58,6 +58,28 @@ class DocumentTests(unittest.TestCase):
             self.assertEqual(report["result"]["evidence"][0]["title"], "Transport.pdf · page 2")
             self.assertIn("garage", report["result"]["evidence"][0]["quote"])
 
+    def test_scanned_page_offline(self):
+        from PIL import Image, ImageDraw, ImageFont
+        image = Image.new("RGB", (800, 420), "white")
+        font = ImageFont.load_default(size=38)
+        ImageDraw.Draw(image).text((40, 110), "The bicycle is in the garage.", font=font, fill="black")
+        stream = BytesIO()
+        image.save(stream, format="PDF", resolution=100)
+        content = base64.b64encode(stream.getvalue()).decode()
+        with tempfile.TemporaryDirectory() as folder, TestClient(create_app(folder), base_url="http://localhost") as client:
+            response = client.post("/api/library", json={"name": "Scan.pdf", "content": content})
+            self.assertEqual(response.status_code, 200, response.text)
+            key = response.json()["id"]
+            job = client.post("/api/runs", json={"question":"Where is the bicycle?", "documents":[key]}).json()["id"]
+            for _ in range(100):
+                run = client.get("/api/runs/" + job).json()
+                if run["status"] != "running":
+                    break
+                time.sleep(.02)
+            evidence = run["result"]["evidence"][0]
+            self.assertIn("garage", evidence["quote"].casefold())
+            self.assertEqual(evidence["title"], "Scan.pdf · page 1 (OCR)")
+
     def test_word_tables(self):
         doc = Document()
         doc.add_paragraph("Inventory")

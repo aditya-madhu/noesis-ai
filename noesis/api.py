@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import library
+from .models import local_models, model_router
 from .drafts import router as draft_router
 from .render import render_pdf
 from .exports import report_docx, report_html, sections
@@ -65,12 +66,6 @@ class Inquiry(BaseModel):
         return self
 
 
-async def local_models():
-    data = json.loads(await fetch("http://127.0.0.1:11434/api/tags"))
-    return [m["name"] for m in data.get("models", []) if m.get("size", 0) > 10_000_000
-            and "cloud" not in m.get("name", "").lower() and not m.get("remote_model")]
-
-
 def markdown(run):
     prefixes = {"title": "# ", "section": "## ", "heading": "### ", "quote": "> ", "text": ""}
     lines = []
@@ -98,6 +93,7 @@ def create_app(folder=None):
     app = FastAPI(title="NOESIS", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.include_router(draft_router)
     app.include_router(library.library_router())
+    app.include_router(model_router())
     index_slot = asyncio.Semaphore(1)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
 

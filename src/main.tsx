@@ -1,3 +1,4 @@
+import { ModelManager } from "./ModelManager";
 import {WorkspacePicker} from "./WorkspacePicker";
 import {apiURL} from "./workspace";
 import { DocumentLibrary } from "./DocumentLibrary";
@@ -384,25 +385,7 @@ function App() {
           {view === "Local models" && (
             <>
               <h1>Local models</h1>
-              <section className="panel">
-                <header>
-                  <h2>Ollama inventory</h2>
-                  <button onClick={inventory}>Refresh</button>
-                </header>
-                <p>
-                  {models.available
-                    ? "Ollama connected on this device."
-                    : "Ollama is unavailable on this device."}
-                </p>
-                {models.models.map((m) => (
-                  <p key={m}>{m}</p>
-                ))}
-                <p className="muted">
-                  Extractive briefs work offline without a model. To enable
-                  synthesis, start Ollama locally and install a model such as{" "}
-                  <code>qwen3:1.7b</code>.
-                </p>
-              </section>
+              <ModelManager inventory={models} refresh={inventory}/>
             </>
           )}
           {view === "Studio" && id && (

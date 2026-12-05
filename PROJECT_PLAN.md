@@ -54,3 +54,10 @@ The browser also verified that a saved TipTap edit persisted after reopening and
 
 ### Verification on Windows — 5 December 2026
 Seventeen automated tests and the production frontend build passed. The browser created a named workspace and completed a local inquiry. An automated isolation check confirmed the default workspace could not list or open that inquiry. Both live PDF download endpoints returned a valid PDF, and Docling Parse recovered the expected cited text from each file. The browser showed the web search scope disabled while SearXNG was offline.
+
+## Follow-up — OCR and model controls
+
+- PDF pages without embedded text are rasterized at a bounded resolution and recognized on the CPU with packaged OCR weights. The existing Windows process limit and import deadline apply. OCR citations preserve page numbers. Clean printed scans are the current acceptance case. Mixed pages with an existing text layer use that layer, and handwriting and complex layout have not been evaluated.
+- The Ollama panel shows installed and loaded models, GPU memory use, two downloadable local model choices, progress, cancellation and unload. The download endpoint accepts only the listed models. The app does not delete model files.
+- The automated suite passed 18 tests. Browser testing verified import and a page-level citation from an image-only PDF, then checked the already-installed Qwen3 model against the registry. A live API check verified unloading it from memory while its weights remained installed. Fresh multi-gigabyte downloads and cancellation during transfer were not exercised in this pass.
+- Deeper full-text academic comparison, broader accuracy evaluation and production security review remain open. General web search continues to require a separate SearXNG service.
