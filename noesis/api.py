@@ -239,10 +239,25 @@ def create_app(folder=None):
                             for doc in docs:
                                 initial["sources"].extend(library.chunks(doc))
                     if parent:
-                        initial["context"] = parent["question"]
-                        initial["sources"] = [dict(title=e["title"], text=e["quote"], url=e["url"])
-                                              for e in parent["result"]["evidence"]]
-                        store.event(key, "Opened cited passages from the parent inquiry")
+                        trail = [parent]
+                        seen = {parent["id"]}
+                        while len(trail) < 4:
+                            previous_id = trail[-1]["result"].get("parent_id")
+                            if not previous_id or previous_id in seen:
+                                break
+                            previous = store.get(previous_id)
+                            if not previous or previous["status"] != "complete":
+                                break
+                            seen.add(previous_id)
+                            trail.append(previous)
+                        initial["context"] = "\n".join(turn["question"] for turn in reversed(trail))
+                        passages = {}
+                        for turn in trail:
+                            for item in turn["result"]["evidence"]:
+                                source = item["title"], item["quote"], item["url"]
+                                passages.setdefault(source, dict(zip(("title", "text", "url"), source)))
+                        initial["sources"] = list(passages.values())
+                        store.event(key, f"Opened cited passages from {len(trail)} previous inquiries")
                     state = await graph.ainvoke(initial, {"recursion_limit": 10})
                 result = {k: state[k] for k in ("claims", "evidence", "gaps", "papers", "plan")}
                 result["parent_id"] = inquiry.parent_id

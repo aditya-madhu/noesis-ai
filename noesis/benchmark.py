@@ -1,7 +1,11 @@
 """Offline retrieval regression benchmark. Run with python -m noesis.benchmark."""
+import argparse
+import asyncio
 import json
 
-from .engine import rank
+from .engine import rank, validate
+from .models import local_models
+from .review import supported
 
 CORPUS = [
     ("insulation", "Thermal insulation reduces heat transfer through a wall."),
@@ -33,6 +37,35 @@ def evaluate():
             "mean_reciprocal_rank": reciprocal/len(scores), "cases": scores}
 
 
-if __name__ == "__main__":
-    print(json.dumps(evaluate(), indent=2))
+async def evaluate_review(model):
+    if model not in await local_models():
+        raise ValueError("Select an installed local Ollama model.")
+    # Original fixtures. Each claim cites a real excerpt, including the incorrect claims.
+    cases = [
+        ("The tank held 18 litres of water.", "There were eighteen litres of water in the tank.", True),
+        ("The tank held 18 litres of water.", "The tank held 80 litres.", False),
+        ("Bus 42 arrives before bus 10.", "Bus 42 is the earlier bus.", True),
+        ("Bus 42 arrives before bus 10.", "Bus 10 arrives first.", False),
+        ("The trial included 28 households.", "All 28 households owned electric cars.", False),
+        ("The library is open Monday and Wednesday.", "The library is open on Mondays.", True),
+        ("The frost reduced the harvest by 12 percent.", "The frost increased the harvest.", False),
+        ("The survey recorded wind speed at dawn.", "The survey took wind-speed measurements.", True),
+    ]
+    details = []
+    for quote, statement, expected in cases:
+        evidence = [{"id": 1, "quote": quote}]
+        claims = validate([{"id": 1, "claim": statement, "quote": quote}], evidence)
+        accepted = bool(await supported(model, claims, evidence))
+        details.append({"claim": statement, "expected": expected, "accepted": accepted})
+    return {"model": model, "accuracy": sum(d["accepted"] == d["expected"] for d in details) / len(details),
+            "false_accepts": sum(d["accepted"] and not d["expected"] for d in details), "cases": details}
 
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--review-model", help="Also test claim verification against an installed local model.")
+    args = parser.parse_args()
+    result = evaluate()
+    if args.review_model:
+        result["claim_review"] = asyncio.run(evaluate_review(args.review_model))
+    print(json.dumps(result, indent=2))

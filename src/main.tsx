@@ -23,7 +23,7 @@ type Report = Run & {
   result: {
     claims?: { claim: string; id: number }[];
     evidence?: { title: string; url: string; id: number; quote: string }[];
-    papers?: {id:number,title:string,method:string,finding:string,limitation:string}[];
+    papers?: ({id:number,title:string,coverage?:string,full_text_url?:string} & Partial<Record<"method"|"finding"|"limitation"|"method_section"|"finding_section"|"limitation_section",string>>)[];
     gaps?: string[];
     parent_id?: string;
     model?: string;
@@ -214,7 +214,7 @@ function App() {
           ))}
         </nav>
         <footer>
-          <span className="dot" /> Local workspace<small>NOESIS / v0.2</small>
+          <span className="dot" /> Local workspace<small>NOESIS / v0.3</small>
         </footer>
       </aside>
       <main>
@@ -410,7 +410,7 @@ function App() {
                       ))}
                       {!!report.result.papers?.length && <details><summary>Compare academic papers</summary><div className="tablewrap"><table>
                         <thead><tr>{["Paper","Method","Finding","Limitation"].map(t=><th key={t}>{t}</th>)}</tr></thead>
-                        <tbody>{report.result.papers.map(p=><tr key={p.id}><th>[S{p.id}] {p.title}</th>{[p.method,p.finding,p.limitation].map((v,i)=><td key={i}>{v||"No matching statement in abstract"}</td>)}</tr>)}</tbody></table></div></details>}
+                        <tbody>{report.result.papers.map(p=><tr key={p.id}><th>[S{p.id}] {p.title}<small>{p.coverage ?? "Abstract only"}</small>{p.full_text_url && <a href={p.full_text_url} target="_blank" rel="noreferrer">Full text</a>}</th>{(["method","finding","limitation"] as const).map(field=><td key={field}>{p[field] || "No matching passage"}{p[field] && <small>{p[`${field}_section` as const] ?? "Abstract"}</small>}</td>)}</tr>)}</tbody></table></div></details>}
                       {report.result.evidence?.map((e) => (
                         <article key={e.id}>
                           <small>SOURCE {e.id}</small>

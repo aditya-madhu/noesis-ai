@@ -1,7 +1,7 @@
 # NOESIS
 **Beyond Search. Into Understanding.**
 
-NOESIS 0.2 is a single-user research workspace for Windows. Give it a question and supporting documents, or choose a public search scope. It saves a brief with source passages you can inspect and export. Extractive research works without an account, an API key, a model download or a network connection after installation.
+NOESIS 0.3 is a single-user research workspace for Windows. Give it a question and supporting documents, or choose a public search scope. It saves a brief with source passages you can inspect and export. Extractive research works without an account, an API key, a model download or a network connection after installation.
 
 ## Start on Windows
 Use Python 3.14, Node.js 24 and pnpm 11.25. The installer creates a repository-local virtual environment, installs locked project dependencies and builds the frontend. It requires internet access during setup. From the repository root run:
@@ -17,7 +17,7 @@ Open [the research studio](http://127.0.0.1:8765). On an already built checkout,
 1. In **Local documents**, paste a source passage or attach TXT/Markdown files. Write a question using terms relevant to the material.
 2. Select **Extractive brief** for exact matching excerpts. If Ollama has a local model installed, select it to request a synthesis with citations.
 3. Start research. Open **Run history** to revisit a brief, inspect stage events or download PDF, Markdown, standalone HTML or DOCX. PDF downloads use the local Edge browser in headless mode on Windows. Select a source or claim in the interactive evidence graph to inspect it. A zero-match result records the evidence gap.
-4. Choose **Academic search** to send the question to Crossref, arXiv and Europe PMC in parallel. Discovery uses up to five abstracts per index. A low-evidence run can make one additional Crossref query.
+4. Choose **Academic search** to send the question to Crossref, arXiv and Europe PMC in parallel. Discovery uses up to five abstracts per index, merges duplicates by DOI, and compares up to three open-access papers using their Europe PMC full text. The comparison labels each excerpt with its original section. Papers with unavailable full text are labeled Abstract only. A low-evidence run can make one additional Crossref query.
 5. Choose **Web search** to use a local SearXNG service and extract up to three public HTTPS pages with Trafilatura. The local instance forwards the question to its configured search engines.
 
 ## Use private workspaces and the document library
@@ -35,7 +35,7 @@ For semantic search, download and verify the pinned MiniLM model once and refres
 Choose Semantic search alongside the selected documents. Sentence Transformers runs on the CPU and Qdrant stores embeddings locally. The first semantic run indexes the selected files. Subsequent runs reuse the index. Lexical document research requires no model download.
 
 ## Follow up and edit
-From a completed brief, submit a follow-up to reuse its saved passages and immediate question context. A linked run records the result. Follow-ups stay local, including when the parent came from internet search.
+From a completed brief, submit a follow-up to reuse the questions and saved passages from up to four previous inquiries in the same chain. A linked run records the result. Follow-ups stay local, including when the parent came from internet search.
 
 Choose **Edit report draft** to open a TipTap copy of the brief. Edit the text, apply headings, bold or italics, then **Save draft** before navigating. Saved drafts have their own Markdown, HTML and Word downloads. The original evidence and citations remain available for review. Concurrent saves check a version counter and report a conflict if another tab saved first. User edits are not automatically verified against sources.
 
@@ -68,6 +68,7 @@ The backend is in `noesis/`. LangGraph orchestrates discovery, ranking, gap dete
 .\.venv\Scripts\python -m unittest discover -s tests -v
 pnpm run build
 .\.venv\Scripts\python -m noesis.benchmark
+.\.venv\Scripts\python -m noesis.benchmark --review-model qwen3:1.7b
 ~~~
 
 GitHub Actions is configured to install, build and test on Windows for pushes and pull requests. The local Git repository is ready for an owner-selected GitHub remote. No remote is required to run NOESIS. See [the roadmap and release evidence](PROJECT_PLAN.md) for verification and unfinished modules. MIT licensed.

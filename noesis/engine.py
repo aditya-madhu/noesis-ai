@@ -4,7 +4,7 @@ from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
-from . import providers, review, web
+from . import providers, review, web, full_text
 from .comparison import compare
 
 STOP = set("a an the of in for how what why which is are and do does to on with from can about".split())
@@ -98,7 +98,8 @@ def workflow(log):
                     log(f"{name} returned {len(result)} abstracts")
             if all(isinstance(r, Exception) for r in results):
                 raise RuntimeError("All academic providers failed. Check network connectivity.")
-        return {"sources": sources, "gaps": gaps, "rounds": 1}
+        return {"sources": full_text.deduplicate(sources) if s["mode"] == "academic" else sources,
+                "gaps": gaps, "rounds": 1}
 
     async def retrieve(s):
         evidence = rank(s["question"], s["sources"])
@@ -132,11 +133,17 @@ def workflow(log):
                 extra = await providers.crossref(s["plan"].get("gap_search", " ".join(keywords)))
             except Exception as exc:
                 gaps.append("Additional Crossref search unavailable (" + type(exc).__name__ + ")")
-        return {"rounds": 2, "sources": s["sources"] + extra, "gaps": gaps}
+        return {"rounds": 2, "sources": full_text.deduplicate(s["sources"] + extra), "gaps": gaps}
 
     async def write(s):
         claims = []
         gaps = list(s["gaps"])
+        papers = []
+        if s["mode"] == "academic":
+            sources = [dict(item) for item in s["sources"]]
+            available, requested = await full_text.enrich(sources, s["evidence"])
+            log(f"Academic reader retrieved full text for {available} of {requested} open-access candidates")
+            papers = compare(sources, s["evidence"], s["question"])
         if s["model"] and s["evidence"]:
             log("Writer requested local Ollama synthesis")
             prompt = s["question"]
@@ -160,7 +167,6 @@ def workflow(log):
             except Exception as exc:
                 gaps.append("Local model review was interrupted (" + type(exc).__name__ + "). See original evidence.")
         log("Verifier checked source identifiers and quotations")
-        papers = compare(s["sources"], s["evidence"]) if s["mode"] == "academic" else []
         return {"claims": claims, "gaps": gaps, "papers": papers}
 
     graph = StateGraph(State)

@@ -23,7 +23,10 @@ def sections(record):
         for paper in result["papers"]:
             yield "heading", f"[S{paper['id']}] {paper['title']}"
             for field in ("method", "finding", "limitation"):
-                yield "text", field.title() + ": " + (paper[field] or "No matching statement in abstract")
+                section = paper.get(field + "_section") or "Abstract"
+                yield "text", f"{field.title()} ({section}) — {paper[field]}" if paper[field] else f"{field.title()} — No matching passage"
+            if paper.get("full_text_url"):
+                yield "text", paper["full_text_url"]
     if result["gaps"]:
         yield "section", "Limitations"
         for gap in result["gaps"]:
