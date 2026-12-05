@@ -157,7 +157,7 @@ def create_app(folder=None):
     async def run(key, inquiry, parent):
         store = app.state.store
         try:
-            async with asyncio.timeout(160):
+            async with asyncio.timeout(540 if inquiry.model else 160):
                 if inquiry.model:
                     if inquiry.model not in await local_models():
                         raise ValueError("Selected local model is unavailable")
