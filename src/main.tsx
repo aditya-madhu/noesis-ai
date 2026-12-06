@@ -221,7 +221,7 @@ function App() {
           ))}
         </nav>
         <footer>
-          <span className="dot" /> Local workspace<small>NOESIS / v0.3</small>
+          <span className="dot" /> Local workspace<small>NOESIS / v0.4 RC1</small>
         </footer>
       </aside>
       <main>
@@ -341,7 +341,7 @@ function App() {
                     </p>
                   )}
                   <div className="actions">
-                    <label>Answer format<select value={style} onChange={e=>{setStyle(e.target.value);if(e.target.value==="Extractive Evidence") setModel("");else if(!model) setModel(models.models[0] ?? "")}}>
+                    <label>Answer format<select value={style} onChange={e=>{setStyle(e.target.value);if(e.target.value==="Extractive Evidence") setModel("");else if(!model) setModel(models.models.includes("qwen3:4b-instruct") ? "qwen3:4b-instruct" : models.models[0] ?? "")}}>
                       {["Quick Answer","Detailed Explanation","Document Chat","Deep Research","Academic Research","Extractive Evidence"].filter(v=>(v!=="Academic Research" || mode==="academic") && (v!=="Document Chat" || mode==="local")).map(v=><option key={v} disabled={v!=="Extractive Evidence" && !models.models.length}>{v}</option>)}
                     </select></label>
                     <label>

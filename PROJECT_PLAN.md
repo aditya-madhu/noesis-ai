@@ -76,3 +76,43 @@ The browser recovered an earlier draft revision and verified a chained follow-up
 The first Windows CI run passed from a clean checkout. The Python advisory scan identified issues in the original Starlette pin. After updating FastAPI and Starlette, all 21 tests passed and the Python advisory scan reported no known issues. The production npm audit also reported no known issues.
 
 The public GitHub history uses the GitHub no-reply email. The local development history remains available. No research data, generated documents, model files or application credentials are in the published tree.
+
+
+## 0.4 document research repair
+
+The reported failure was present in the saved local history. The model-backed run returned eight passages and zero accepted claims. Page 7 was absent. Semantic mode had bypassed the library's lexical retrieval path. The guide also used an abbreviation in the classification heading and contained a reference to a different handout's page numbering.
+
+- Preserve old runs and document keys. Rebuild derived indexes by version. Reimporting identical bytes into a legacy record first backs up the workspace database. Page views retain text for source verification.
+- Fuse BM25 with MiniLM rankings, account for section headings, expand query terms and abbreviations grounded in the document, and use contents entries to find their target pages. Retain adjacent children when a relevant page spans chunks. A separately installed offline cross-encoder is optional.
+- Generate direct answer paragraphs, resolve quoted spans, review entailment, check relevance, and allow one corrective pass. Counted classification tables and labeled definitions supply verifiable facts. Store the answer outcome separately from job completion.
+- Keep diagnostic traces opt-in and private. They record the retrieval pool selected for the writer, model inputs and outputs, citation checks, semantic verdicts, gaps, timing and token counts. The normal server leaves tracing disabled.
+- Test old and fresh transcripts, table provenance, irrelevant evidence, malformed output, wrong document locations, history preservation and page preview. Score reference-page recall, expected concepts, and quote resolution using a local labeled manifest.
+
+### Evaluation boundaries
+
+Layout recovery is heuristic. Ragged table continuations, rotated text, unusual columns, poor scans and multilingual layouts need further evaluation. The page preview displays the extracted transcript. Legacy imports need the source file to recover new layout coordinates. The optional cross-encoder interface was exercised with a tiny locally generated test model; ranking quality with independent pretrained rerankers is unmeasured.
+
+Entailment and answer coverage are separate judgments. A verifier can accept a paraphrase that loses a qualification, and a relevance reviewer can request more detail than a question requires. A grounded result can therefore display **Partial answer**. A separate installed Ollama reviewer is configurable. A dedicated NLI checkpoint has not been evaluated. The tests below concern one study guide and independently authored fixtures.
+
+
+### Windows release-candidate acceptance — 6 December 2026
+
+The final isolated Edge run imported the original 26-page study guide, selected semantic search and Qwen3 4B Instruct, submitted each question through the UI, waited for the saved result, and opened its source-page preview. All five answers retrieved the expected pages and contained the expected core concepts. Each cited span resolved in the stored evidence. These measures test retrieval and quotation provenance. Manual reading also identified overbroad qualifiers.
+
+| Question | Expected pages | Returned answer checked against the guide | UI outcome | Seconds |
+| --- | --- | --- | --- | ---: |
+| Seven ASTM categories | 7 | Named all seven entries in the classification table | Partial answer | 77.5 |
+| Selective laser sintering | 12 | Explained scanning and fusing a powder bed layer by layer | Partial answer | 47.2 |
+| SLA compared with FDM | 8, 10 | Distinguished laser-cured resin from heated filament deposited through a nozzle | Partial answer | 83.8 |
+| Types of slicing | 5 | Distinguished uniform thickness from geometry-dependent adaptive thickness | Partial answer | 42.9 |
+| Laminated object manufacturing | 11 | Covered large parts, sheet cost, material removal, enclosed geometry and bonding | Partial answer | 45.1 |
+
+For the original broad question, a separate Edge run on the existing legacy import returned all three feedstock forms and all seven ASTM categories from page 7. The original failed inquiry remained in history. An independent two-page sensor PDF returned both requested sensor classes and opened the supporting page in 21.5 seconds using Qwen3 1.7B.
+
+The reviewer requested extra examples or comparison dimensions for all five study-guide answers. Manual review found that the SLS answer dropped a qualification about supports and the LOM answer generalized inexpensive sheet stock beyond the guide's wording (“in some systems”). A citation match alone cannot detect either change.
+
+Both installed models were exercised on three matched questions during development. In that comparison the 4B model listed the seven ASTM classes directly; the 1.7B response mixed feedstock and process terminology and added an unsupported binder-jetting detail. Both reviewers passed four positive and four negative authored entailment cases, including zero false rejections. These eight cases did not expose the errors seen on the real PDF.
+
+The initial 6,144-token 4B trial sometimes exhausted its output budget. The accepted local configuration uses 4,096 context tokens and a configurable 1,200-token generation ceiling. Ollama reported 34% CPU / 66% GPU placement for the 4B model. Peak device-wide memory in 100 samples across development runs was 2,364 MiB on the 4,096 MiB RTX 3050 Laptop. End-to-end timings include local embedding search, model loading, review and retries. The smaller model remains selectable; choosing an answer format prefers the installed 4B instruct model.
+
+All 32 automated tests passed on Windows. The production TypeScript/Vite build passed. The optional Plotly bundle still exceeds Vite's 500 kB chunk warning threshold. Private PDFs, research histories and traces were excluded from commits.

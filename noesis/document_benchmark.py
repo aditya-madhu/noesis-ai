@@ -15,13 +15,15 @@ def score(result, case):
     retrieved = {e.get("page") for e in evidence}
     concepts = case.get("concepts", [])
     answer = " ".join(c["claim"] for c in claims).casefold()
-    valid, _ = verify(claims, evidence)
+    references = [ref for claim in claims for ref in [claim,*claim.get("also",[])]]
+    matching = sum(bool(verify([{"id":ref.get("id"),"quote":ref.get("quote"),"claim":"Span check"}],
+                               evidence)[0]) for ref in references)
     return {
         "outcome": result.get("outcome"),
         "page_recall": len(expected & retrieved) / len(expected) if expected else None,
         "concept_coverage": mean(any(term.casefold() in answer for term in group)
                                  for group in concepts) if concepts else None,
-        "citation_span_accuracy": len(valid) / len(claims) if claims else None,
+        "citation_span_accuracy": matching / len(references) if references else None,
         "claims": len(claims),
     }
 

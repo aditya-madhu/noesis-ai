@@ -69,5 +69,19 @@ class RepairTests(unittest.TestCase):
                          ["OLS measures light.","ACS measures sound."])
         self.assertFalse(definitions("Compare OLS and ABC.",sources))
 
+    def test_generation_retries_invalid_json(self):
+        import asyncio
+        from json import JSONDecodeError
+        from unittest.mock import AsyncMock,patch
+        from noesis.engine import workflow
+        supported = {"id":1,"quote":"Lemons are yellow.","claim":"Lemons are yellow."}
+        writer = AsyncMock(side_effect=[JSONDecodeError("incomplete","{",1),[supported]])
+        with patch("noesis.providers.synthesis",writer):
+            state = asyncio.run(workflow(lambda _:None).ainvoke(dict(question="What color are lemons?",
+                model="test",mode="local",sources=[{"text":"Lemons are yellow.","title":"Notes"}])))
+        self.assertEqual(state["claims"],[supported])
+        self.assertEqual(state["outcome"],"Answer generated")
+        self.assertEqual(writer.await_count,2)
+
     def test_unrelated_passages_do_not_become_answers(self):
         self.assertEqual(hybrid("turbines",[{"title":"Notes","text":"Lemons are yellow."}],[]),[])

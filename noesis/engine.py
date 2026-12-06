@@ -106,6 +106,9 @@ def workflow(log):
         return {"evidence": evidence, "gaps": gaps}
 
     def next_stage(s):
+        if (s["mode"] == "local" and not s["evidence"] and s["rounds"] == 1
+                and any(i.get("document") for i in s["sources"]) and s["plan"].get("gap_search")):
+            return "expand"
         if s["mode"] == "academic" and len(s["evidence"]) < 2 and s["rounds"] == 1:
             return "expand"
         return "write"
@@ -113,6 +116,9 @@ def workflow(log):
     async def expand(s):
         keywords = sorted(terms(s["question"]), key=lambda word: (-len(word), word))[:3]
         gaps = [g for g in s["gaps"] if not g.startswith("No passage matched")]
+        if s["mode"] == "local":
+            log("Gap detector requested one broader search of the selected documents")
+            return {"rounds":2,"plan":dict(s["plan"],search=s["plan"]["gap_search"]),"gaps":gaps}
         log("Gap detector requested one broader academic search")
         extra = []
         if keywords:
@@ -177,7 +183,7 @@ def workflow(log):
                     diagnostics.event("citation_validation",accepted=cited,rejected=feedback)
                     reviewed = await review.supported(s.get("reviewer") or s["model"], cited, evidence, feedback)
                     if not proposed:
-                        feedback.append({"reason":"No answer generated from the retrieved evidence"})
+                        feedback.append({"reason":"Revision supplied no additional verified detail." if claims else "No answer generated from the retrieved evidence."})
                     if reviewed and any(i.get("document") for i in evidence):
                         judgment = await review.coverage(s.get("reviewer") or s["model"],s["question"],reviewed)
                         if judgment["verdict"] != "complete":

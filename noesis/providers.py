@@ -67,7 +67,7 @@ def configure_context(metadata):
 
 
 def context_size():
-    return min(model_context_limit.get(), max(2048, min(16384, int(os.getenv("NOESIS_CONTEXT", "6144")))))
+    return min(model_context_limit.get(), max(2048, min(16384, int(os.getenv("NOESIS_CONTEXT", "4096")))))
 
 
 

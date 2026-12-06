@@ -90,18 +90,40 @@ flowchart LR
     class Papers,Web external;
 ~~~
 
+### Answering questions about a PDF
+
+Choose **Local documents**, import the PDF, enable **Semantic search** if MiniLM is installed, and select a model under **Synthesis**. **Quick Answer** gives a direct response. **Detailed Explanation** asks for a second pass with examples or limitations. Select an inline citation to jump to its evidence, then **Read source page** to inspect the extracted page.
+
+**Partial answer** means that some material was omitted or the reviewer identified a gap. **Insufficient evidence** means no answer passed verification. **Model failure** identifies interrupted or malformed generation or review. **Extractive Evidence** returns source passages.
+
+Existing documents gain the updated search index on their next search. Reimport the same PDF to recover layout from its original bytes. NOESIS saves a SQLite backup before replacing a legacy transcript. Historical run results retain their original passages.
+
+<details>
+<summary><strong>Private diagnostics and evaluation</strong></summary>
+
+Start the app with `$env:NOESIS_DEBUG='1'` to write one JSONL trace per run in the workspace's `diagnostics` directory. Traces include full questions, passages and model responses. Remove the variable and restart to disable recording. Use an isolated `NOESIS_DATA` directory for benchmarks.
+
+Local controls include `NOESIS_CONTEXT` (default 4096), `NOESIS_OUTPUT_TOKENS` (default 1200), `NOESIS_TEMPERATURE` (default 0) and `NOESIS_REASONING=1` for a compatible thinking model. The writer's context is capped using installed model metadata. On the tested 4 GiB RTX 3050 Laptop, 4,096 tokens allowed the 4B model to share execution between CPU and GPU. Choosing an answer format prefers the installed 4B instruct model. You can select the smaller 1.7B model under **Synthesis**. `NOESIS_REVIEW_MODEL` selects a separately installed local Ollama reviewer. `NOESIS_CROSS_ENCODER` points to a trusted local single-score Sentence Transformers cross-encoder directory with safetensors weights. The reranker runs offline.
+
+To repeat the browser check, run `python scripts/check_document_answers.py manual.pdf questions.txt --model qwen3:4b-instruct` against an isolated local workspace. Supply one question per line. The command imports the document in Edge, starts each inquiry and opens its source page when an answer is available.
+
+For labeled evaluation, run `python -m noesis.document_benchmark workspace.db labels.json`. Supply an array of records such as `{"run_id":"...","pages":["page 2"],"concepts":[["optical","light-based"],["acoustic"]]}`. Page recall and concept coverage use those labels. Citation span accuracy checks provenance. Assess entailment separately by reading the referenced page or running the labeled reviewer benchmark.
+
+</details>
+
 ## Research flow
 
 ~~~mermaid
 flowchart TD
     Start(["Question + research scope"]) --> Plan["Plan the inquiry"]
-    Plan --> Retrieve["Retrieve and rank evidence"]
+    Plan --> Retrieve["Fuse keyword, semantic and section ranks"]
     Retrieve -- "Low academic evidence" --> Expand["Broaden the search once"]
     Expand --> Retrieve
     Retrieve --> Brief["Build the evidence brief"]
     Brief -- "Extractive mode or no matches" --> Save["Save citations, evidence, and gaps"]
-    Brief -- "Local model selected with evidence" --> Verify["Draft and verify claims"]
-    Verify -- "Revise once if needed" --> Verify
+    Brief -- "Local model selected with evidence" --> Verify["Draft answer and validate citations and support"]
+    Verify -- "Missing evidence or unsupported detail" --> Correct["Retrieve again and revise once"]
+    Correct --> Verify
     Verify --> Save
     Save --> Use(["Inspect · Follow up · Edit · Export"])
 
