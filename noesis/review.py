@@ -24,6 +24,33 @@ async def plan(model, question):
     return {key: str(data.get(key, "")).strip()[:200] or question for key in schema["required"]}
 
 
+def requirement_conflict(statement, passage):
+    """Match an optional operation to an unconditional requirement for the same subject."""
+    optional = r"\b(?P<subject>[A-Z][A-Z0-9-]{1,12})\s+(?:may|might|can sometimes)\s+(?:require|need)\s+(?P<object>[^.,;!?]{2,80})"
+    for match in re.finditer(optional, " ".join(passage.split())):
+        subject = match["subject"]
+        operation = re.split(r"\s+(?:while|whereas|depending)\b",match["object"])[0]
+        terms = {w.rstrip("s") for w in re.findall(r"[a-z]{4,}",operation.lower())}
+        if not terms:
+            continue
+        for sentence in re.split(r"[.!?;]",statement):
+            subjects = list(re.finditer(r"\b[A-Z][A-Z0-9-]{1,12}\b",sentence))
+            for i, token in enumerate(subjects):
+                if token[0] != subject:
+                    continue
+                fragment = sentence[token.end():subjects[i+1].start() if i+1<len(subjects) else None]
+                for need in re.finditer(r"\b(?:requires?|needs?|must|higher need for)\s+([^,;.!?]+)",fragment,re.I):
+                    before = fragment[:need.start()].split(",")[-1]
+                    if re.search(r"\b(?:may|might|could|can|sometimes|often|typically|only|never|not)\b",before,re.I):
+                        continue
+                    if re.search(r"\b(?:if|when|depending|as needed)\b",need[1],re.I):
+                        continue
+                    words = {w.rstrip("s") for w in re.findall(r"[a-z]{4,}",need[1].lower())}
+                    if terms <= words or (terms & words and need[0].lower().startswith("higher need")):
+                        return match[0][:match.start("object")-match.start()]+operation
+    return ""
+
+
 def qualification_conflict(statement, passages):
     """Flag a closely matched assertion that loses an explicit scope restriction."""
     limited = re.compile(r"\b(?:in (?:some|certain|many) (?:systems|cases|settings|conditions)|"
@@ -36,6 +63,9 @@ def qualification_conflict(statement, passages):
                 if word not in {"some","many","with","that","this","systems","using","used","cases"}}
 
     for passage in passages:
+        requirement = requirement_conflict(statement,passage)
+        if requirement:
+            return requirement
         for clause in re.split(r"[.;!?]", " ".join(passage.split())):
             restriction = limited.search(clause)
             if not restriction:

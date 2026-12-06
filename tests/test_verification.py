@@ -15,6 +15,18 @@ class VerificationTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(review.qualification_conflict("Loose powder can support many overhangs.", [support]))
         self.assertFalse(review.qualification_conflict("No liquid resin is required.", [support]))
 
+    async def test_optional_requirement_keeps_subject_condition_and_source_span(self):
+        source = "FDM may require support\nremoval, while SLS requires cooling."
+        claim = {"id":1,"claim":"FDM requires support removal.","quote":"support\nremoval"}
+        with patch("noesis.review.ask",AsyncMock(return_value={"verdict":"supported"})):
+            result = await review.supported("local",[claim],[{"id":1,"quote":source}])
+        self.assertEqual(result[0]["claim"],"FDM may require support removal.")
+        self.assertIn(result[0]["quote"],source)
+        for allowed in ("FDM may require support removal.","FDM requires support removal if supports were used.",
+                        "FDM uses filament. SLS requires cooling."):
+            self.assertFalse(review.requirement_conflict(allowed,source))
+        self.assertTrue(review.requirement_conflict("ABC needs calibration.","ABC may need calibration."))
+
     async def test_omitted_condition_outside_short_quote_reaches_writer(self):
         quote = "inexpensive sheet stock"
         claim = {"id":1,"claim":"The process uses inexpensive sheet stock.","quote":quote}

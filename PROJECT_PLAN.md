@@ -126,3 +126,7 @@ The verifier checks cited passage context for common scope restrictions. If a ge
 All 37 automated tests passed. The local Qwen3 4B Instruct verifier passed 12 authored cases, including qualified paraphrases and two unsupported generalizations.
 
 In two isolated Edge runs, the five acceptance questions all showed **Answer generated** and opened their source pages. The SLS answer retained “can support many overhangs” and the LOM answer retained “in some systems.” The comparison still contained an overstatement about FDM support removal. The five verdicts measure coverage of requested content and do not establish that the entailment reviewer caught every overstatement.
+
+### RC2 conditional requirements
+
+The verifier matches the process and operation when a cited passage says a step may be needed. Replaying the saved SLA–FDM comparison restored “FDM may require support removal” and bound it to the original page quotation. A regression test also checks a conditional answer and a mandatory step for a different process in the same passage. All 38 Windows tests and the production frontend build passed. The check covers explicit requirement wording and still relies on local semantic review for other paraphrases.

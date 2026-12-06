@@ -221,7 +221,7 @@ function App() {
           ))}
         </nav>
         <footer>
-          <span className="dot" /> Local workspace<small>NOESIS / v0.4 RC1</small>
+          <span className="dot" /> Local workspace<small>NOESIS / v0.4 RC2</small>
         </footer>
       </aside>
       <main>

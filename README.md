@@ -18,7 +18,7 @@ A local-first research studio for Windows. Turn documents and public literature 
 
 ## Quick start
 
-The default branch contains **v0.4.0-rc.1**, including the repaired PDF question-answering workflow. The five study-guide browser checks returned cited answers. The reviewer marked all five partial, and manual review found two lost qualifications. [Windows acceptance results](PROJECT_PLAN.md#windows-release-candidate-acceptance--6-december-2026) · [Stable v0.3.0 release](https://github.com/aditya-madhu/noesis-ai/releases/tag/v0.3.0)
+The default branch contains **v0.4.0-rc.2**. The verifier checks the requested parts of an answer and preserves source qualifications, including when a process may require a step. [Verification results](PROJECT_PLAN.md#follow-up-verification-repair) · [Stable v0.3.0 release](https://github.com/aditya-madhu/noesis-ai/releases/tag/v0.3.0)
 
 **Requirements:** Windows, Git, Python 3.14, Node.js 24, and pnpm 11.25. Installation downloads the pinned project dependencies. Offline document research and extractive briefs work after that with no account, API key, or model download.
 
