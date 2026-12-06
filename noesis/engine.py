@@ -202,7 +202,7 @@ def workflow(log):
                     diagnostics.event("citation_validation",accepted=cited,rejected=feedback)
                     reviewed = await review.supported(s.get("reviewer") or s["model"], cited, evidence, feedback)
                     if not proposed:
-                        feedback.append({"reason":"Revision supplied no additional verified detail." if claims else "No answer generated from the retrieved evidence."})
+                        feedback.append({"code":"empty_answer", "reason":"Revision supplied no additional verified detail." if claims else "No answer generated from the retrieved evidence."})
                     coverage_checked = False
                     coverage_complete = False
                     if reviewed and any(i.get("document") for i in evidence):

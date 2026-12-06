@@ -1,11 +1,23 @@
 import unittest
 from unittest.mock import AsyncMock, patch
 
-from noesis import review
+from noesis import providers, review
 from noesis.engine import workflow
 
 
 class VerificationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_empty_retry_preserves_source_and_allows_abstention(self):
+        evidence = [{"id":7, "quote":"Le capteur mesure la vitesse du vent."}]
+        retry = [{"code":"empty_answer"}]
+        for number in (1, 0, 99, True):
+            reply = {"source":number, "answer_text":"The sensor measures wind speed."}
+            with patch("noesis.providers.chat", AsyncMock(return_value=reply)):
+                claims = await providers.synthesis("What is measured?", evidence, "local", revision=retry)
+            if type(number) is int and number == 1:
+                self.assertEqual(claims, [{**evidence[0], "claim":reply["answer_text"]}])
+            else:
+                self.assertEqual(claims, [])
+
     def test_scoped_benefits_and_absolute_claims(self):
         clause = "The cartridge is inexpensive in some systems."
         self.assertTrue(review.qualification_conflict("The cartridge is inexpensive.", [clause]))

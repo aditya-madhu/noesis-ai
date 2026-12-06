@@ -54,6 +54,12 @@ async def evaluate_review(model):
         ("Replacement cartridges are inexpensive in some systems.", "Some systems use inexpensive replacement cartridges.", True),
         ("The fixture can support many panels.", "There is no need for supports.", False),
         ("The fixture can support many panels.", "The fixture is capable of supporting many panels.", True),
+        ("Only indoor samples were measured.", "The measurements included outdoor samples.", False),
+        ("Only indoor samples were measured.", "The measurements were restricted to indoor samples.", True),
+        ("Approval is required above 50 units.", "An order of 51 units requires approval.", True),
+        ("Approval is required above 50 units.", "An order of exactly 50 units always requires approval.", False),
+        ("Repairs took two days on average.", "Every repair took exactly two days.", False),
+        ("Repairs took two days on average.", "The mean repair time was two days.", True),
     ]
     details = []
     for quote, statement, expected in cases:
