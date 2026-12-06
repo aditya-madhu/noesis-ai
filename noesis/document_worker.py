@@ -13,7 +13,7 @@ def parse(data):
     pages = []
     total = 0
 
-    def add(label, text):
+    def add(label, text, original=None):
         nonlocal total
         text = text.strip()
         if text:
@@ -22,7 +22,7 @@ def parse(data):
                 raise ValueError("Document exceeds 2,000 sections.")
             if total > 300000:
                 raise ValueError("Document exceeds 300,000 extracted characters.")
-            pages.append({"label": label, "text": text})
+            pages.append({"label": label, "text": text, **({"original":original} if original and original != text else {})})
 
     if suffix == ".pdf":
         from docling_parse.pdf_parser import ContentConfig, ContentLevel, DoclingPdfParser
@@ -41,7 +41,8 @@ def parse(data):
             for number, page in doc.iterate_pages():
                 text = "\n".join(cell.text for cell in page.textline_cells).strip()
                 if text:
-                    extracted[number] = (f"page {number}", text)
+                    from .layout import transcript
+                    extracted[number] = (f"page {number}", transcript(page.textline_cells) or text, text)
                 else:
                     missing.append(number)
         finally:
@@ -87,6 +88,14 @@ if __name__ == "__main__":
         request = json.load(sys.stdin)
         if sys.argv[1] == "parse":
             result = parse(request)
+        elif sys.argv[1] == "rerank":
+            from pathlib import Path
+            from sentence_transformers import CrossEncoder
+            path = Path(request["path"]).resolve(strict=True)
+            encoder = CrossEncoder(str(path),device="cpu",local_files_only=True,trust_remote_code=False,
+                                   model_kwargs={"use_safetensors":True})
+            scores = encoder.predict([(request["question"],item) for item in request["items"]],batch_size=8)
+            result = sorted(range(len(scores)),key=lambda i:float(scores[i]),reverse=True)
         else:
             from .semantic import search
             result = search(request)

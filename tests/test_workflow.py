@@ -19,7 +19,7 @@ class WorkflowTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_revision_requires_valid_quote(self):
         bad = [{"id": 5, "quote": "invention", "claim": "Unsupported"}]
-        good = [{"id": 1, "quote": "store energy", "claim": "Batteries store energy."}]
+        good = [{"id": 1, "quote": "Batteries store energy.", "claim": "Batteries store energy."}]
         writer = AsyncMock(side_effect=[bad, good])
         with patch("noesis.providers.synthesis", writer):
             result = await workflow(lambda _: None).ainvoke(dict(question="batteries", mode="local",

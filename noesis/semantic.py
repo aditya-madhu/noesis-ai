@@ -2,7 +2,7 @@
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
-from .library import chunks
+from .retrieval import VERSION, chunks
 
 
 def search(request):
@@ -21,7 +21,7 @@ def search(request):
     candidates = []
     try:
         for doc in request["documents"]:
-            collection = "minilm_" + revision[:10] + "_" + doc["id"]
+            collection = f"minilm_v{VERSION}_{doc['pages'][0].get('version', 1)}_" + revision[:10] + "_" + doc["id"]
             records = list(chunks(doc))
             if not client.collection_exists(collection):
                 client.create_collection(collection, vectors_config=models.VectorParams(
@@ -33,10 +33,10 @@ def search(request):
                     client.upsert(collection, [models.PointStruct(
                         id=str(uuid5(NAMESPACE_URL, collection + str(start+i))),
                         vector=v.tolist(), payload=r) for i, (r, v) in enumerate(zip(batch, vectors))])
-            for hit in client.query_points(collection, query=query.tolist(), limit=8, with_payload=True).points:
+            for hit in client.query_points(collection, query=query.tolist(), limit=40, with_payload=True).points:
                 if hit.score >= 0.22:
-                    candidates.append((hit.score, hit.payload))
+                    candidates.append((hit.score, dict(hit.payload, score=hit.score)))
     finally:
         client.close()
-    return [item for _, item in sorted(candidates, key=lambda pair: -pair[0])[:8]]
+    return [item for _, item in sorted(candidates, key=lambda pair: -pair[0])[:40]]
 

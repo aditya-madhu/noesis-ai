@@ -12,7 +12,7 @@ from noesis.document_worker import parse
 from noesis.library import chunks
 
 
-def example_pdf():
+def example_pdf(texts=("Apples grow in orchards.", "The bicycle was stored inside the garage.")):
     # Hand-authored two-page PDF with a valid xref table and independent page streams.
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
@@ -21,7 +21,7 @@ def example_pdf():
     for stream in (6, 7):
         objects.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 500] /Resources << /Font << /F1 5 0 R >> >> /Contents {stream} 0 R >>".encode())
     objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
-    for text in ("Apples grow in orchards.", "The bicycle was stored inside the garage."):
+    for text in texts:
         content = f"BT /F1 12 Tf 40 450 Td ({text}) Tj ET".encode()
         objects.append(b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream")
     data = bytearray(b"%PDF-1.4\n")
@@ -88,6 +88,15 @@ class DocumentTests(unittest.TestCase):
         doc.save(data)
         result = parse({"suffix": ".docx", "content": base64.b64encode(data.getvalue())})
         self.assertEqual([p["text"] for p in result], ["Inventory", "Books"])
+
+    def test_second_pdf_classification(self):
+        from noesis.retrieval import hybrid
+        data = example_pdf(("Optical sensors are used in workshops.", "Sensor classification: optical and acoustic."))
+        pages = parse({"suffix":".pdf","content":base64.b64encode(data)})
+        passages = list(chunks({"id":"sensor","name":"Sensors.pdf","pages":pages}))
+        result = hybrid("What types of sensors are there?",passages,[])
+        self.assertEqual(result[0]["page"],"page 2")
+        self.assertIn("optical and acoustic",result[0]["quote"])
 
     def test_chunk_bounds(self):
         rows = list(chunks({"name":"file", "pages":[{"text":"abc " * 1000, "label":"p1"}]}))

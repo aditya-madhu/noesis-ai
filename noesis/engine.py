@@ -1,5 +1,7 @@
 import asyncio
 import re
+import json
+from . import retrieval, citations, diagnostics
 from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -15,41 +17,23 @@ def terms(text):
 
 
 def rank(question, sources):
-    query = terms(question)
-    candidates = []
-    seen = set()
-    for item in sources:
-        passages = re.split(r"(?<=[.!?])\s+|[\r\n]+", item["text"])
-        best = None
-        for passage in passages:
-            excerpt = passage.strip()[:850]
-            tokens = terms(excerpt)
-            overlap = len(tokens & query)
-            score = overlap / max(1, len(tokens) ** 0.3)
-            if overlap and (best is None or score > best[0]):
-                best = score, excerpt
-        if best and best[1] not in seen:
-            seen.add(best[1])
-            candidates.append((best[0], {"title": item["title"], "url": item.get("url", ""),
-                                          "quote": best[1]}))
-    ordered = sorted(candidates, key=lambda pair: -pair[0])[:8]
-    return [dict(item, id=n) for n, (_, item) in enumerate(ordered, 1)]
+    passages = []
+    for source in sources:
+        for fragment in re.split(r"(?<=[.!?])\s+|[\r\n]+",source["text"]):
+            for start in range(0,len(fragment),850):
+                text = fragment[start:start+850].strip()
+                if text:
+                    passages.append(dict(source,text=text))
+    return retrieval.hybrid(question,passages,[],limit=8)
 
 
 def validate(claims, evidence):
-    quotes = {item["id"]: item["quote"] for item in evidence}
-    valid = []
-    for claim in claims[:12] if isinstance(claims, list) else []:
-        if not isinstance(claim, dict):
-            continue
-        key, excerpt, statement = (claim.get(k) for k in ("id", "quote", "claim"))
-        if (type(key) is int and key in quotes and isinstance(excerpt, str) and excerpt.strip()
-                and excerpt in quotes[key] and isinstance(statement, str) and statement.strip()):
-            valid.append({"id": key, "claim": statement[:1200], "quote": excerpt})
-    return valid
+    return citations.verify(claims if isinstance(claims,list) else [], evidence)[0]
 
 
 class State(TypedDict, total=False):
+    style: str
+    outcome: str
     question: str
     plan: dict
     papers: list
@@ -67,12 +51,13 @@ class State(TypedDict, total=False):
 def workflow(log):
     async def plan(s):
         queries = {}
-        if s["mode"] in ("academic", "web") and s["model"]:
+        if s["model"] and (s["mode"] != "local" or any(i.get("document") for i in s["sources"])):
             try:
                 queries = await review.plan(s["model"], s["question"])
                 log("Search plan: " + queries["search"])
             except Exception:
                 log("Planner unavailable. Using the original research question.")
+        diagnostics.event("plan",question=s["question"],intent="classification" if retrieval.GROUPS[0] & set(retrieval.words(s["question"])) else s.get("style","question"),queries=queries,expanded=sorted(retrieval.expansion(s["question"])))
         return {"plan": queries}
 
     async def discover(s):
@@ -102,14 +87,12 @@ def workflow(log):
                 "gaps": gaps, "rounds": 1}
 
     async def retrieve(s):
-        evidence = rank(s["question"], s["sources"])
-        if s.get("semantic_hits"):
-            hits = [dict(title=h["title"], quote=h["text"], url="") for h in s["semantic_hits"]]
-            combined = hits[:4] + evidence + hits[4:]
-            unique = {}
-            for hit in combined:
-                unique.setdefault((hit["title"], hit["quote"]), hit)
-            evidence = [dict(hit, id=n) for n, hit in enumerate(list(unique.values())[:8], 1)]
+        if any(i.get("document") for i in s["sources"]) or s.get("semantic_hits"):
+            evidence = await retrieval.retrieve(s["question"], s["sources"], s.get("semantic_hits", []),
+                budget=min(11000, (providers.context_size()-1600)*2), extra=s["plan"].get("search",""))
+        else:
+            evidence = rank(s["question"], s["sources"])
+        diagnostics.event("retrieval", evidence=evidence)
         if not evidence and s.get("context"):
             evidence = rank(s["context"], s["sources"])
         log(f"Retriever selected {len(evidence)} matching excerpts")
@@ -144,30 +127,74 @@ def workflow(log):
             available, requested = await full_text.enrich(sources, s["evidence"])
             log(f"Academic reader retrieved full text for {available} of {requested} open-access candidates")
             papers = compare(sources, s["evidence"], s["question"])
-        if s["model"] and s["evidence"]:
+        evidence = s["evidence"]
+        outcome = "Extractive evidence" if evidence else "Insufficient evidence"
+        if s["model"] and evidence and s.get("style") != "Extractive Evidence":
             log("Writer requested local Ollama synthesis")
             prompt = s["question"]
             if s.get("context"):
                 prompt = "Prior question: " + s["context"] + "\nFollow-up: " + prompt
+            style = s.get("style","Quick Answer")
+            directions = {"Quick Answer":"Be concise and answer every part.",
+                          "Detailed Explanation":"Explain the principles and cite examples when available.",
+                          "Document Chat":"Resolve references to the preceding inquiry using the document.",
+                          "Deep Research":"Synthesize the findings, disagreements and limitations.",
+                          "Academic Research":"Compare the research methods, findings and limitations."}
+            prompt += "\n" + directions.get(style,"")
+
+            feedback = []
+            best_evidence = evidence
             try:
                 for attempt in range(2):
-                    proposed = await providers.synthesis(prompt, s["evidence"], s["model"], revision=bool(attempt))
-                    cited = validate(proposed, s["evidence"])
-                    reviewed = await review.supported(s["model"], cited, s["evidence"])
-                    if len(reviewed) > len(claims):
-                        claims = reviewed
-                    if not proposed or len(reviewed) == len(proposed):
+                    try:
+                        proposed = await providers.synthesis(prompt, evidence, s["model"], revision=feedback)
+                    except json.JSONDecodeError:
+                        if attempt:
+                            raise
+                        feedback = [{"reason":"Invalid JSON. Return one complete short paragraph with its supporting references."}]
+                        diagnostics.event("generation_retry", feedback=feedback)
+                        log("Writer retried an incomplete structured response")
+                        continue
+                    if style in {"Deep Research","Detailed Explanation","Academic Research"} and proposed and not attempt:
+                        details = await providers.synthesis(prompt+"\nAdd a separate explanation with concrete examples "
+                            "or limitations from the evidence. Avoid repeating the direct answer.",evidence,s["model"])
+                        seen = {r.get("claim") for r in proposed if isinstance(r,dict)}
+                        proposed.extend(r for r in details if isinstance(r,dict) and r.get("claim") not in seen)
+                    cited, feedback = citations.verify(proposed, evidence)
+                    diagnostics.event("citation_validation",accepted=cited,rejected=feedback)
+                    reviewed = await review.supported(s["model"], cited, evidence, feedback)
+                    if not proposed:
+                        feedback.append({"reason":"No answer generated from the retrieved evidence"})
+                    if reviewed and any(i.get("document") for i in evidence):
+                        judgment = await review.coverage(s["model"],s["question"],reviewed)
+                        if judgment["verdict"] != "complete":
+                            feedback.append({"reason":judgment["verdict"],"missing":judgment.get("missing","")[:320]})
+                        if judgment["verdict"] == "irrelevant":
+                            reviewed = []
+                    if reviewed and (not feedback or len(reviewed) >= len(claims)):
+                        claims, best_evidence = reviewed, evidence
+                    diagnostics.event("revision_decision",attempt=attempt+1,feedback=feedback)
+                    if not feedback:
                         break
                     if attempt == 0:
                         log("Critic requested revision after checking citation and meaning")
-                if not claims:
-                    gaps.append("No generated claim passed the citation and support checks.")
-                elif len(reviewed) < len(proposed):
-                    gaps.append("The verifier removed unsupported claims.")
+                        if any(i.get("document") for i in evidence):
+                            extra = s["plan"].get("gap_search","") + " " + " ".join(f.get("missing","") for f in feedback)
+                            evidence = await retrieval.retrieve(s["question"],s["sources"],s.get("semantic_hits",[]),
+                                budget=min(13000,(providers.context_size()-1600)*2),extra=extra)
+                            diagnostics.event("corrective_retrieval", evidence=evidence)
+                outcome = ("Partial answer" if feedback else "Answer generated") if claims else "Insufficient evidence"
+                if feedback:
+                    gaps.extend(dict.fromkeys(f.get("missing") or f["reason"] for f in feedback))
             except Exception as exc:
-                gaps.append("Local model review was interrupted (" + type(exc).__name__ + "). See original evidence.")
+                outcome = "Partial answer" if claims else "Model failure"
+                reason = "Invalid JSON" if isinstance(exc,json.JSONDecodeError) else type(exc).__name__
+                diagnostics.event("model_failure",reason=reason)
+                gaps.append("Local generation or review failed (" + reason + ").")
+            if claims:
+                evidence = best_evidence
         log("Verifier checked source identifiers and quotations")
-        return {"claims": claims, "gaps": gaps, "papers": papers}
+        return {"claims":claims,"evidence":evidence,"outcome":outcome,"gaps":gaps,"papers":papers}
 
     graph = StateGraph(State)
     for name, fn in (("plan", plan), ("discover", discover), ("retrieve", retrieve), ("expand", expand), ("write", write)):

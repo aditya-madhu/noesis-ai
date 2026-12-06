@@ -11,7 +11,8 @@ def sections(record):
     if result["claims"]:
         yield "section", "Findings"
         for claim in result["claims"]:
-            yield "text", f"{claim['claim']} [S{claim['id']}]"
+            refs = dict.fromkeys(r["id"] for r in [claim,*claim.get("also",[])])
+            yield "text", claim["claim"] + " " + " ".join(f"[S{key}]" for key in refs)
     yield "section", "Evidence"
     for item in result["evidence"]:
         yield "heading", f"[S{item['id']}] {item['title']}"

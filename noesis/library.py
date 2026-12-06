@@ -6,7 +6,10 @@ import json
 import os
 from pathlib import Path
 import sys
+import sqlite3
 from contextlib import closing
+
+from .retrieval import VERSION, chunks
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -69,9 +72,9 @@ def library_router():
         key = hashlib.sha256(suffix.encode() + b"\x00" + raw).hexdigest()
         store = request.state.store
         with closing(store.connect()) as db:
-            existing = db.execute("SELECT id,name,page_count FROM documents WHERE id=?", (key,)).fetchone()
-            if existing:
-                return dict(existing)
+            existing = db.execute("SELECT id,name,page_count,pages FROM documents WHERE id=?", (key,)).fetchone()
+            if existing and json.loads(existing["pages"])[0].get("version") == VERSION:
+                return {k:existing[k] for k in ("id","name","page_count")}
         if import_slot.locked():
             raise HTTPException(429, "Another document is being imported.")
         async with import_slot:
@@ -80,9 +83,29 @@ def library_router():
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc
             with closing(store.connect()) as db, db:
-                db.execute("INSERT OR IGNORE INTO documents VALUES(?,?,?,?)",
+                if existing:
+                    backup = store.path.with_name("before-preprocessing-v" + str(VERSION) + ".sqlite")
+                    if not backup.exists():
+                        temporary = backup.with_suffix(".working")
+                        with closing(sqlite3.connect(temporary)) as target:
+                            db.backup(target)
+                        temporary.replace(backup)
+                for page in pages:
+                    page["version"] = VERSION
+                db.execute("INSERT INTO documents VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
+                           "page_count=excluded.page_count,pages=excluded.pages",
                            (key, name, len(pages), json.dumps(pages)))
         return {"id": key, "name": name, "page_count": len(pages)}
+
+    @router.get("/{key}/page/{number}")
+    def preview(key:str, number:int, request:Request):
+        with closing(request.state.store.connect()) as db:
+            row = db.execute("SELECT pages,name FROM documents WHERE id=?", (key,)).fetchone()
+        pages = json.loads(row["pages"]) if row else []
+        if not 1 <= number <= len(pages):
+            raise HTTPException(404,"Page unavailable")
+        page = pages[number-1]
+        return {"name":row["name"],"label":page["label"],"text":page["text"]}
 
     return router
 
@@ -96,20 +119,3 @@ def selected_documents(store, ids):
                 raise ValueError("A selected document is unavailable.")
             docs.append({"id": key, "name": row["name"], "pages": json.loads(row["pages"])})
     return docs
-
-
-def chunks(doc):
-    for page in doc["pages"]:
-        text = page["text"]
-        start = 0
-        while start < len(text):
-            end = min(start + 750, len(text))
-            if end < len(text):
-                space = text.rfind(" ", start + 350, end)
-                if space >= 0:
-                    end = space
-            excerpt = text[start:end].strip()
-            if excerpt:
-                yield {"text": excerpt, "title": doc["name"] + " · " + page["label"], "url": ""}
-            start = end
-

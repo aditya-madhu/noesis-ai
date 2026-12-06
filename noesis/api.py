@@ -16,7 +16,7 @@ from langsmith import tracing_context
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from . import library
+from . import library, diagnostics
 from .models import local_models, model_router
 from .drafts import router as draft_router
 from .render import render_pdf
@@ -47,6 +47,7 @@ class Inquiry(BaseModel):
     question: str = Field(min_length=3, max_length=600)
     mode: Literal["local", "academic", "web"] = "local"
     documents: list[str] = Field(default_factory=list, max_length=6)
+    style: Literal["Quick Answer","Detailed Explanation","Document Chat","Deep Research","Academic Research","Extractive Evidence"] = "Quick Answer"
     semantic: bool = False
     sources: list[Passage] = Field(default_factory=list, max_length=10)
     model: str = Field(default="", max_length=120, pattern=r"^[a-zA-Z0-9_./:-]*$")
@@ -215,6 +216,7 @@ def create_app(folder=None):
             f'attachment; filename="noesis-{key[:8]}.{fmt}"'})
 
     async def run(store, key, inquiry, parent):
+        diagnostics.start(store.path.parent,key)
         try:
             async with asyncio.timeout((540 if inquiry.model else 160) + (240 if inquiry.semantic else 0)):
                 if inquiry.model:
@@ -235,9 +237,8 @@ def create_app(folder=None):
                                 initial["semantic_hits"] = await library.worker("search", {
                                     "model": str(library.model_path()), "index": str(store.path.parent / "vectors"),
                                     "question": inquiry.question, "documents": docs}, 240)
-                        else:
-                            for doc in docs:
-                                initial["sources"].extend(library.chunks(doc))
+                        for doc in docs:
+                            initial["sources"].extend(library.chunks(doc))
                     if parent:
                         trail = [parent]
                         seen = {parent["id"]}
@@ -259,7 +260,7 @@ def create_app(folder=None):
                         initial["sources"] = list(passages.values())
                         store.event(key, f"Opened cited passages from {len(trail)} previous inquiries")
                     state = await graph.ainvoke(initial, {"recursion_limit": 10})
-                result = {k: state[k] for k in ("claims", "evidence", "gaps", "papers", "plan")}
+                result = {k: state[k] for k in ("claims", "evidence", "gaps", "papers", "plan", "outcome")}
                 result["parent_id"] = inquiry.parent_id
                 result["model"] = inquiry.model
                 store.finish(key, "complete", result)
