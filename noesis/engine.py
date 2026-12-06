@@ -154,6 +154,8 @@ def workflow(log):
 
             feedback = []
             best_evidence = evidence
+            best_gaps = []
+            best_complete = False
             try:
                 for attempt in range(2):
                     try:
@@ -184,14 +186,21 @@ def workflow(log):
                     reviewed = await review.supported(s.get("reviewer") or s["model"], cited, evidence, feedback)
                     if not proposed:
                         feedback.append({"reason":"Revision supplied no additional verified detail." if claims else "No answer generated from the retrieved evidence."})
+                    coverage_checked = False
+                    coverage_complete = False
                     if reviewed and any(i.get("document") for i in evidence):
                         judgment = await review.coverage(s.get("reviewer") or s["model"],s["question"],reviewed)
+                        coverage_checked = True
+                        coverage_complete = judgment["verdict"] == "complete"
                         if judgment["verdict"] != "complete":
                             feedback.append({"reason":judgment["verdict"],"missing":judgment.get("missing","")[:320]})
                         if judgment["verdict"] == "irrelevant":
                             reviewed = []
-                    if reviewed and (not feedback or len(reviewed) >= len(claims)):
+                    complete = coverage_complete if coverage_checked else not feedback
+                    if reviewed and (complete or not claims or (not best_complete and len(reviewed) >= len(claims))):
                         claims, best_evidence = reviewed, evidence
+                        best_complete = complete
+                        best_gaps = [] if complete else list(feedback)
                     diagnostics.event("revision_decision",attempt=attempt+1,feedback=feedback)
                     if not feedback:
                         break
@@ -202,11 +211,15 @@ def workflow(log):
                             evidence = await retrieval.retrieve(s["question"],s["sources"],s.get("semantic_hits",[]),
                                 budget=min(13000,(providers.context_size()-1600)*2),extra=extra)
                             diagnostics.event("corrective_retrieval", evidence=evidence)
-                outcome = ("Partial answer" if feedback else "Answer generated") if claims else "Insufficient evidence"
+                if claims:
+                    feedback = best_gaps
+                outcome = ("Answer generated" if best_complete else "Partial answer") if claims else "Insufficient evidence"
                 if feedback:
                     gaps.extend(dict.fromkeys(f.get("missing") or f["reason"] for f in feedback))
             except Exception as exc:
-                outcome = "Partial answer" if claims else "Model failure"
+                outcome = ("Answer generated" if best_complete else "Partial answer") if claims else "Model failure"
+                if claims:
+                    gaps.extend(dict.fromkeys(f.get("missing") or f["reason"] for f in best_gaps))
                 reason = "Invalid JSON" if isinstance(exc,json.JSONDecodeError) else type(exc).__name__
                 diagnostics.event("model_failure",reason=reason)
                 gaps.append("Local generation or review failed (" + reason + ").")

@@ -12,7 +12,7 @@ def normalized(text):
     return "".join(chars), positions
 
 
-INTERNAL_REFS = r"excerpts?\s+\d+(?:(?:\s*[,]\s*(?:and\s+)?|\s+and\s+|\s*[-–]\s*)\d+)*"
+INTERNAL_REFS = r"(?:excerpts?|ex\.?)\s+\d+(?:(?:\s*[,]\s*(?:and\s+)?|\s+and\s+|\s*[-–]\s*)\d+)*"
 
 
 def visible_statement(text):

@@ -50,12 +50,17 @@ async def evaluate_review(model):
         ("The library is open Monday and Wednesday.", "The library is open on Mondays.", True),
         ("The frost reduced the harvest by 12 percent.", "The frost increased the harvest.", False),
         ("The survey recorded wind speed at dawn.", "The survey took wind-speed measurements.", True),
+        ("Replacement cartridges are inexpensive in some systems.", "Replacement cartridges are inexpensive.", False),
+        ("Replacement cartridges are inexpensive in some systems.", "Some systems use inexpensive replacement cartridges.", True),
+        ("The fixture can support many panels.", "There is no need for supports.", False),
+        ("The fixture can support many panels.", "The fixture is capable of supporting many panels.", True),
     ]
     details = []
     for quote, statement, expected in cases:
         evidence = [{"id": 1, "quote": quote}]
         claims = validate([{"id": 1, "claim": statement, "quote": quote}], evidence)
-        accepted = bool(await supported(model, claims, evidence))
+        reviewed = await supported(model, claims, evidence)
+        accepted = any(item["claim"] == statement for item in reviewed)
         details.append({"claim": statement, "expected": expected, "accepted": accepted})
     return {"model": model, "accuracy": sum(d["accepted"] == d["expected"] for d in details) / len(details),
             "false_rejection_rate": sum(d["expected"] and not d["accepted"] for d in details) / sum(d["expected"] for d in details),

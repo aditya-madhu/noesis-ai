@@ -116,3 +116,11 @@ Both installed models were exercised on three matched questions during developme
 The initial 6,144-token 4B trial sometimes exhausted its output budget. The accepted local configuration uses 4,096 context tokens and a configurable 1,200-token generation ceiling. Ollama reported 34% CPU / 66% GPU placement for the 4B model. Peak device-wide memory in 100 samples across development runs was 2,364 MiB on the 4,096 MiB RTX 3050 Laptop. End-to-end timings include local embedding search, model loading, review and retries. The smaller model remains selectable; choosing an answer format prefers the installed 4B instruct model.
 
 All 32 automated tests passed on Windows. The production TypeScript/Vite build passed. The optional Plotly bundle still exceeds Vite's 500 kB chunk warning threshold. Private PDFs, research histories and traces were excluded from commits.
+
+### Follow-up verification repair
+
+Coverage now grades the question as asked and checks a proposed omission before lowering the grade. Requests for both benefits and drawbacks require an answer span for each. A failed revision preserves the grade of the verified answer that is kept.
+
+The verifier checks cited passage context for common scope restrictions. If a generated statement loses one, the verifier can substitute the qualified source wording, validate its citation, and review the result again. The checks target a limited set of wording patterns. Paraphrases can still change scope in ways the verifier misses.
+
+All 37 automated tests passed. The local Qwen3 4B Instruct verifier passed 12 authored cases, including qualified paraphrases and two unsupported generalizations.
