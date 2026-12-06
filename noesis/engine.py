@@ -8,6 +8,7 @@ from langgraph.graph import END, START, StateGraph
 
 from . import providers, review, web, full_text
 from .comparison import compare
+from .requirements_qa import direct_answer
 
 STOP = set("a an the of in for how what why which is are and do does to on with from can about".split())
 
@@ -47,6 +48,7 @@ class State(TypedDict, total=False):
     claims: list
     rounds: int
     gaps: list
+    direct: tuple[dict, str] | None
 
 
 def workflow(log):
@@ -88,14 +90,18 @@ def workflow(log):
                 "gaps": gaps, "rounds": 1}
 
     async def retrieve(s):
+        direct = direct_answer(s["question"], s["sources"]) if s["mode"] == "local" else None
         if any(i.get("document") for i in s["sources"]) or s.get("semantic_hits"):
             evidence = await retrieval.retrieve(s["question"], s["sources"], s.get("semantic_hits", []),
-                budget=min(11000, (providers.context_size()-1600)*2), extra=s["plan"].get("search",""))
+                budget=min(11000, (providers.context_size()-1600)*2) - (len(direct[0]["quote"]) if direct else 0),
+                extra=s["plan"].get("search",""))
         else:
             evidence = rank(s["question"], s["sources"])
         comparisons = tables.definitions(s["question"],s["sources"])
         if comparisons:
             evidence = [dict(item,id=i) for i,item in enumerate(comparisons+evidence,1)][:12]
+        if direct:
+            evidence = prioritize(direct, evidence)
         diagnostics.event("retrieval", evidence=evidence)
         if not evidence and s.get("context"):
             evidence = rank(s["context"], s["sources"])
@@ -103,7 +109,13 @@ def workflow(log):
         gaps = list(s["gaps"])
         if not evidence:
             gaps.append("No passage matched the question. Add evidence or change the search terms.")
-        return {"evidence": evidence, "gaps": gaps}
+        return {"evidence": evidence, "gaps": gaps, "direct": direct}
+
+    def prioritize(direct, evidence):
+        source, _ = direct
+        others = [e for e in evidence if (e["quote"], e.get("document"), e.get("page")) !=
+                  (source["quote"], source["document"], source["page"])]
+        return [dict(e, id=i) for i, e in enumerate([source, *others[:11]], 1)]
 
     def next_stage(s):
         if (s["mode"] == "local" and not s["evidence"] and s["rounds"] == 1
@@ -140,7 +152,8 @@ def workflow(log):
         evidence = s["evidence"]
         outcome = "Extractive evidence" if evidence else "Insufficient evidence"
         if s["model"] and evidence and s.get("style") != "Extractive Evidence":
-            log("Writer requested local Ollama synthesis")
+            log("Writer selected a source clause for local verification" if s.get("direct")
+                else "Writer requested local Ollama synthesis")
             prompt = s["question"]
             if s.get("context"):
                 prompt = "Prior question: " + s["context"] + "\nFollow-up: " + prompt
@@ -159,7 +172,11 @@ def workflow(log):
             try:
                 for attempt in range(2):
                     try:
-                        proposed = await providers.synthesis(prompt, evidence, s["model"], revision=feedback)
+                        if s.get("direct") and not attempt:
+                            source, statement = s["direct"]
+                            proposed = [{"id":evidence[0]["id"], "quote":source["quote"], "claim":statement}]
+                        else:
+                            proposed = await providers.synthesis(prompt, evidence, s["model"], revision=feedback)
                     except json.JSONDecodeError:
                         if attempt:
                             raise
@@ -209,7 +226,10 @@ def workflow(log):
                         if any(i.get("document") for i in evidence):
                             extra = s["plan"].get("gap_search","") + " " + " ".join(f.get("missing","") for f in feedback)
                             evidence = await retrieval.retrieve(s["question"],s["sources"],s.get("semantic_hits",[]),
-                                budget=min(13000,(providers.context_size()-1600)*2),extra=extra)
+                                budget=min(13000,(providers.context_size()-1600)*2)
+                                - (len(s["direct"][0]["quote"]) if s.get("direct") else 0),extra=extra)
+                            if s.get("direct"):
+                                evidence = prioritize(s["direct"], evidence)
                             diagnostics.event("corrective_retrieval", evidence=evidence)
                 if claims:
                     feedback = best_gaps

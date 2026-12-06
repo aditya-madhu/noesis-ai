@@ -130,3 +130,9 @@ In two isolated Edge runs, the five acceptance questions all showed **Answer gen
 ### RC2 conditional requirements
 
 The verifier matches the process and operation when a cited passage says a step may be needed. Replaying the saved SLA–FDM comparison restored “FDM may require support removal” and bound it to the original page quotation. A regression test also checks a conditional answer and a mandatory step for a different process in the same passage. All 38 Windows tests and the production frontend build passed. The check covers explicit requirement wording and still relies on local semantic review for other paraphrases.
+
+### Direct questions about universal requirements
+
+The saved study-guide run returned **Insufficient evidence** for “Does FDM always require support removal?” A fresh PDF import in Edge with semantic search and local Qwen3 4B Instruct returned **Answer generated**. The displayed answer was “FDM may require support removal.” Its citation opened page 16 and preserved the PDF line break in the quotation.
+
+For questions of the form “Does X always require/need Y?”, the retriever looks for an explicit statement about the same subject and operation in the selected document chunks. A matched clause supplies a candidate even when the writer would otherwise return an empty answer. Citation, entailment and coverage checks still apply. Other phrasings and conflicting matches use the ordinary research workflow. The Windows suite passed all 43 tests, including irrelevant subjects, longer object phrases, conflicting matches and a retrieval miss.
