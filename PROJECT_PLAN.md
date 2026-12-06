@@ -124,3 +124,5 @@ Coverage now grades the question as asked and checks a proposed omission before 
 The verifier checks cited passage context for common scope restrictions. If a generated statement loses one, the verifier can substitute the qualified source wording, validate its citation, and review the result again. The checks target a limited set of wording patterns. Paraphrases can still change scope in ways the verifier misses.
 
 All 37 automated tests passed. The local Qwen3 4B Instruct verifier passed 12 authored cases, including qualified paraphrases and two unsupported generalizations.
+
+In two isolated Edge runs, the five acceptance questions all showed **Answer generated** and opened their source pages. The SLS answer retained “can support many overhangs” and the LOM answer retained “in some systems.” The comparison still contained an overstatement about FDM support removal. The five verdicts measure coverage of requested content and do not establish that the entailment reviewer caught every overstatement.
