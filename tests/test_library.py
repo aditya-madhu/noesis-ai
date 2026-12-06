@@ -1,6 +1,10 @@
 import base64
 from io import BytesIO
 import tempfile
+import json
+import sqlite3
+from pathlib import Path
+from contextlib import closing
 import time
 import unittest
 
@@ -97,6 +101,25 @@ class DocumentTests(unittest.TestCase):
         result = hybrid("What types of sensors are there?",passages,[])
         self.assertEqual(result[0]["page"],"page 2")
         self.assertIn("optical and acoustic",result[0]["quote"])
+
+    def test_reimport_backs_up_legacy_transcript_and_preserves_run(self):
+        with tempfile.TemporaryDirectory() as directory, TestClient(create_app(directory), base_url="http://localhost") as client:
+            body = {"name":"Field.txt","content":base64.b64encode(b"Amber sensors use light.").decode()}
+            key = client.post("/api/library",json=body).json()["id"]
+            path = Path(directory)/"workspace.db"
+            previous = [{"label":"text","text":"Legacy transcript."}]
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute("UPDATE documents SET pages=? WHERE id=?",(json.dumps(previous),key))
+                db.execute("INSERT INTO runs(id,question,mode,status,result) VALUES(?,?,?,?,?)",
+                           ("historical","Original?","local","complete",'{"claims":[]}'))
+            self.assertEqual(client.post("/api/library",json=body).json()["id"],key)
+            backups = list(path.parent.glob("before-preprocessing-v*.sqlite"))
+            self.assertEqual(len(backups),1)
+            with closing(sqlite3.connect(backups[0])) as db:
+                self.assertEqual(json.loads(db.execute("SELECT pages FROM documents").fetchone()[0]),previous)
+            self.assertEqual(client.get(f"/api/library/{key}/page/1").json()["text"],"Amber sensors use light.")
+            with closing(sqlite3.connect(path)) as db:
+                self.assertEqual(db.execute("SELECT result FROM runs WHERE id='historical'").fetchone()[0],'{"claims":[]}')
 
     def test_chunk_bounds(self):
         rows = list(chunks({"name":"file", "pages":[{"text":"abc " * 1000, "label":"p1"}]}))

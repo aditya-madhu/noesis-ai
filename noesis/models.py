@@ -27,6 +27,15 @@ async def local_models():
             and "cloud" not in m.get("name", "").lower() and not m.get("remote_model")]
 
 
+async def installed_metadata(model):
+    if model not in await local_models():
+        raise ValueError("Selected local model is unavailable")
+    metadata = json.loads(await fetch(OLLAMA+"/api/show",payload={"model":model}))
+    if metadata.get("remote_model") or metadata.get("remote_host") or not metadata.get("model_info"):
+        raise ValueError("Local model weights could not be verified")
+    return metadata
+
+
 def model_router():
     router = APIRouter(prefix="/api/models")
     slot = asyncio.Lock()

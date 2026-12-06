@@ -1,5 +1,6 @@
 import asyncio
 import csv
+import os
 import sqlite3
 from contextlib import closing
 from uuid import uuid4
@@ -17,12 +18,12 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import library, diagnostics
-from .models import local_models, model_router
+from .models import installed_metadata, local_models, model_router
 from .drafts import router as draft_router
 from .render import render_pdf
 from .exports import report_docx, report_html, sections
 from .engine import workflow
-from .providers import fetch
+from .providers import configure_context
 from .store import Store
 
 
@@ -216,19 +217,18 @@ def create_app(folder=None):
             f'attachment; filename="noesis-{key[:8]}.{fmt}"'})
 
     async def run(store, key, inquiry, parent):
-        diagnostics.start(store.path.parent,key)
         try:
+            diagnostics.start(store.path.parent,key)
             async with asyncio.timeout((540 if inquiry.model else 160) + (240 if inquiry.semantic else 0)):
                 if inquiry.model:
-                    if inquiry.model not in await local_models():
-                        raise ValueError("Selected local model is unavailable")
-                    metadata = json.loads(await fetch("http://127.0.0.1:11434/api/show",
-                                                      payload={"model": inquiry.model}))
-                    if metadata.get("remote_model") or metadata.get("remote_host") or not metadata.get("model_info"):
-                        raise ValueError("Local model weights could not be verified")
+                    configure_context(await installed_metadata(inquiry.model))
+                reviewer = os.getenv("NOESIS_REVIEW_MODEL") or inquiry.model
+                if inquiry.model and reviewer != inquiry.model:
+                    await installed_metadata(reviewer)
                 with tracing_context(enabled=False):
                     graph = workflow(lambda event: store.event(key, event))
                     initial = inquiry.model_dump()
+                    initial["reviewer"] = reviewer
                     if inquiry.documents:
                         docs = library.selected_documents(store, inquiry.documents)
                         if inquiry.semantic:
@@ -256,7 +256,11 @@ def create_app(folder=None):
                         for turn in trail:
                             for item in turn["result"]["evidence"]:
                                 source = item["title"], item["quote"], item["url"]
-                                passages.setdefault(source, dict(zip(("title", "text", "url"), source)))
+                                passage = dict(zip(("title", "text", "url"), source))
+                                for field in ("document","page","page_index"):
+                                    if item.get(field):
+                                        passage[field] = item[field]
+                                passages.setdefault(source, passage)
                         initial["sources"] = list(passages.values())
                         store.event(key, f"Opened cited passages from {len(trail)} previous inquiries")
                     state = await graph.ainvoke(initial, {"recursion_limit": 10})

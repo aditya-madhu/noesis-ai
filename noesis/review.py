@@ -23,13 +23,14 @@ async def plan(model, question):
 
 
 async def supported(model, claims, evidence, feedback=None):
+    originals = {e["id"]:e["quote"] for e in evidence}
     accepted = set()
     review = []
     for index, claim in enumerate(claims):
         passage = claim["quote"]
         for other in claim.get("also", []):
             passage += "\n" + other["quote"]
-        if claim["claim"].strip() == passage.strip():
+        if claim["claim"].strip() == passage.strip() == originals[claim["id"]].strip():
             accepted.add(index)
         else:
             review.append({"index": index, "claim": claim["claim"], "passage": passage})

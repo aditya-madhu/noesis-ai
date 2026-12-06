@@ -58,6 +58,7 @@ async def evaluate_review(model):
         accepted = bool(await supported(model, claims, evidence))
         details.append({"claim": statement, "expected": expected, "accepted": accepted})
     return {"model": model, "accuracy": sum(d["accepted"] == d["expected"] for d in details) / len(details),
+            "false_rejection_rate": sum(d["expected"] and not d["accepted"] for d in details) / sum(d["expected"] for d in details),
             "false_accepts": sum(d["accepted"] and not d["expected"] for d in details), "cases": details}
 
 

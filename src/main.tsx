@@ -1,3 +1,4 @@
+import { AnswerParagraph } from "./AnswerParagraph";
 import { ModelManager } from "./ModelManager";
 import {WorkspacePicker} from "./WorkspacePicker";
 import {apiURL} from "./workspace";
@@ -16,13 +17,15 @@ type Run = {
   question: string;
   created: string;
   status: string;
+  outcome?: string;
   mode: string;
 };
 type Report = Run & {
   events: string[];
   result: {
-    claims?: { claim: string; id: number }[];
-    evidence?: { title: string; url: string; id: number; quote: string }[];
+    outcome?: string;
+    claims?: { claim: string; id: number; also?: {id:number}[] }[];
+    evidence?: { title: string; url: string; id: number; quote: string; document?: string; page_index?: number }[];
     papers?: ({id:number,title:string,coverage?:string,full_text_url?:string} & Partial<Record<"method"|"finding"|"limitation"|"method_section"|"finding_section"|"limitation_section",string>>)[];
     gaps?: string[];
     parent_id?: string;
@@ -56,7 +59,9 @@ function App() {
   const [webAvailable,setWebAvailable] = useState(false);
   useEffect(()=>{api("search-service").then(s=>setWebAvailable(s.available)).catch(()=>setWebAvailable(false))},[]);
   const [documents,setDocuments] = useState<string[]>([]);
+  const [style,setStyle] = useState("Extractive Evidence");
   const [semantic,setSemantic] = useState(false);
+  const [preview,setPreview] = useState<{id:number,text:string}|null>(null);
   const [editing,setEditing]=useState(false);
   const [followup, ask] = useState("");
   const [view, go] = useState<View>("Studio"),
@@ -119,6 +124,7 @@ function App() {
     if (v === "Run history") refresh().catch((e) => fail(e.message));
   }
   function open(key: string) {
+    setPreview(null);
     setEditing(false);
     setReport(null);
     select(key);
@@ -135,7 +141,8 @@ function App() {
       const r = await api("runs", {
         question,
         mode,
-        model,
+        model: style === "Extractive Evidence" ? "" : model,
+        style,
         documents: mode === "local" ? documents : [],
         semantic: mode === "local" && documents.length > 0 && semantic,
         sources: mode === "local" ? sources : [],
@@ -181,7 +188,7 @@ function App() {
           <button className="runrow" key={r.id} onClick={() => open(r.id)}>
             <span>{r.question}</span>
             <small>
-              {r.status} · {r.created.slice(0, 10)}
+              {r.outcome ?? r.status} · {r.created.slice(0, 10)}
             </small>
           </button>
         ))
@@ -279,7 +286,7 @@ function App() {
                             disabled={k==="web" && !webAvailable}
                             name="scope"
                             checked={mode === k}
-                            onChange={() => setMode(k)}
+                            onChange={() => {setMode(k);setStyle(model ? (k==="academic" ? "Academic Research" : k==="web" ? "Deep Research" : "Quick Answer") : "Extractive Evidence")}}
                           />
                           <span>
                             {t}
@@ -334,11 +341,14 @@ function App() {
                     </p>
                   )}
                   <div className="actions">
+                    <label>Answer format<select value={style} onChange={e=>{setStyle(e.target.value);if(e.target.value==="Extractive Evidence") setModel("");else if(!model) setModel(models.models[0] ?? "")}}>
+                      {["Quick Answer","Detailed Explanation","Document Chat","Deep Research","Academic Research","Extractive Evidence"].filter(v=>(v!=="Academic Research" || mode==="academic") && (v!=="Document Chat" || mode==="local")).map(v=><option key={v} disabled={v!=="Extractive Evidence" && !models.models.length}>{v}</option>)}
+                    </select></label>
                     <label>
                       Synthesis
                       <select
                         value={model}
-                        onChange={(e) => setModel(e.target.value)}
+                        onChange={(e) => {setModel(e.target.value);if(!e.target.value)setStyle("Extractive Evidence");else if(style==="Extractive Evidence")setStyle(mode==="academic" ? "Academic Research" : "Quick Answer")}}
                       >
                         <option value="">Extractive brief</option>
                         {models.models.map((m) => (
@@ -399,23 +409,27 @@ function App() {
                   <div className="columns">
                     <section className="panel">
                       <header>
-                        <h2>Evidence brief</h2>
-                        <span className="meta">{report.status}</span>
+                        <h2>{report.result.claims?.length ? "Answer" : "Evidence brief"}</h2>
+                        <span className="meta">{report.result.outcome ?? report.status}</span>
                       </header>
                       {report.result.parent_id && <button onClick={()=>open(report.result.parent_id!)}>Open parent inquiry</button>}
-                      {report.result.claims?.map((c, i) => (
-                        <p key={i}>
-                          {c.claim} [S{c.id}]
-                        </p>
-                      ))}
+                      {report.result.claims?.map((claim,i) => <AnswerParagraph key={i} claim={claim}/>)}
+                      {!!report.result.gaps?.length && <aside><h3>Verification notes</h3>{report.result.gaps.map(g=><p key={g}>{g}</p>)}</aside>}
+                      {!!report.result.evidence?.length && <h3>Supporting evidence</h3>}
                       {!!report.result.papers?.length && <details><summary>Compare academic papers</summary><div className="tablewrap"><table>
                         <thead><tr>{["Paper","Method","Finding","Limitation"].map(t=><th key={t}>{t}</th>)}</tr></thead>
                         <tbody>{report.result.papers.map(p=><tr key={p.id}><th>[S{p.id}] {p.title}<small>{p.coverage ?? "Abstract only"}</small>{p.full_text_url && <a href={p.full_text_url} target="_blank" rel="noreferrer">Full text</a>}</th>{(["method","finding","limitation"] as const).map(field=><td key={field}>{p[field] || "No matching passage"}{p[field] && <small>{p[`${field}_section` as const] ?? "Abstract"}</small>}</td>)}</tr>)}</tbody></table></div></details>}
                       {report.result.evidence?.map((e) => (
-                        <article key={e.id}>
+                        <article key={e.id} id={`source-${e.id}`}>
                           <small>SOURCE {e.id}</small>
                           <h3>{e.title}</h3>
                           <blockquote>{e.quote}</blockquote>
+                          {e.document && e.page_index && <button type="button" onClick={async()=>{
+                            if(preview?.id===e.id){setPreview(null);return}
+                            try{const page=await api(`library/${e.document}/page/${e.page_index}`);setPreview({id:e.id,text:page.text})}
+                            catch(err){fail(String(err))}
+                          }}>{preview?.id===e.id ? "Close page" : "Read source page"}</button>}
+                          {preview?.id===e.id && <pre style={{whiteSpace:"pre-wrap"}}>{preview.text}</pre>}
                           {/^https?:\/\//i.test(e.url) && (
                             <a href={e.url} target="_blank" rel="noreferrer">
                               Open publication
@@ -423,11 +437,7 @@ function App() {
                           )}
                         </article>
                       ))}
-                      {report.result.gaps?.map((g) => (
-                        <p className="muted" key={g}>
-                          {g}
-                        </p>
-                      ))}
+
                       {report.status==="complete" && !!report.result.evidence?.length && <form className="followup" onSubmit={async e=>{
                         e.preventDefault();setBusy(true);fail("");
                         try{const next=await api("runs",{question:followup,parent_id:id,model:report.result.model||""});ask("");open(next.id)}

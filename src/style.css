@@ -615,3 +615,7 @@ blockquote {
 .library{border:1px solid var(--edge);border-radius:8px;padding:12px;margin-bottom:16px}.library label{display:flex;align-items:center;gap:8px}.library input[type=checkbox]{accent-color:var(--mint)}
 
 .workspace-picker{margin:22px 0 12px}.workspace-picker input{width:100%;background:var(--input);border:1px solid var(--edge);border-radius:5px;padding:7px}.choice:has(input:disabled){opacity:.65;cursor:default}@media(max-width:760px){.workspace-picker{margin:0}.workspace-picker label{display:flex;align-items:center;gap:10px}.workspace-picker select{width:auto}}
+
+.answer-paragraph { margin-block: 1rem; line-height: 1.65; overflow-wrap: anywhere; }
+.answer-paragraph a { white-space: nowrap; }
+.answer-paragraph ul, .answer-paragraph ol { padding-inline-start: 1.5rem; }

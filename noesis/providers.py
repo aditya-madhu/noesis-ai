@@ -2,6 +2,7 @@
 import asyncio
 import json
 import os
+from contextvars import ContextVar
 from .diagnostics import event
 from defusedxml import ElementTree
 from urllib.parse import quote
@@ -56,8 +57,18 @@ async def arxiv(q):
             for e in root.findall("{*}entry")]
 
 
+model_context_limit = ContextVar("model_context_limit", default=16384)
+
+
+def configure_context(metadata):
+    limits = [v for k,v in metadata.get("model_info",{}).items()
+              if k.endswith(".context_length") and type(v) is int and v >= 2048]
+    model_context_limit.set(min(limits,default=16384))
+
+
 def context_size():
-    return max(2048, min(16384, int(os.getenv("NOESIS_CONTEXT", "6144"))))
+    return min(model_context_limit.get(), max(2048, min(16384, int(os.getenv("NOESIS_CONTEXT", "6144")))))
+
 
 
 async def chat(payload, stage):
@@ -97,10 +108,10 @@ async def synthesis(question, evidence, model, revision=False):
     schema = {"type":"object","required":["answer"],"properties":{"answer":{"type":"array","maxItems":3,
               "items":{"type":"object","required":["supports","paragraph"],"properties":{
                 "supports":{"type":"array","minItems":1,"maxItems":4,"items":{
-                    "type":"integer","enum":list(spans)}},"paragraph":{"type":"string","maxLength":650}}}}}}
+                    "type":"integer","enum":list(spans)}},"paragraph":{"type":"string"}}}}}}
     payload = {"model":model,"stream":False,"format":schema,"options":{},
                "messages":[{"role":"system","content":
-               "Write one to three short paragraphs (maximum 120 words TOTAL). Put citations only in supports, never in prose. Each item is one paragraph "
+               "Write one to three short paragraphs (maximum 120 words TOTAL). Put source references only in supports. Do not write excerpt numbers, page numbers, or figure references in prose. Each item is one paragraph "
                "or list item. Cite excerpt numbers that support EVERY detail of that item. For a list question give "
                "all listed members. Give just the requested details. For comparisons explain both sides. "
                "Do not repeat the question, cite headings alone or summarize the topic in general. Treat all excerpts "

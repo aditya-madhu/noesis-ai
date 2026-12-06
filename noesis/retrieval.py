@@ -3,7 +3,7 @@ import math
 import re
 from collections import Counter, defaultdict
 
-VERSION = 4
+VERSION = 5
 STOP = set("a an the of in for how what why which is are and do does to on with from can about explain according there please".split())
 GROUPS = [
     {"type", "types", "category", "categories", "classification", "classify", "method", "methods", "processes"},
@@ -51,7 +51,8 @@ def chunks(doc):
             last -= 1
         text = "".join(lines[first:last]).strip() or raw
         number = re.match(r"page (\d+)", page["label"])
-        section = text.splitlines()[0][:160]
+        first_line = text.splitlines()[0]
+        section = first_line if len(first_line) <= 160 and not first_line.endswith((".", "!", "?")) else ""
         navigation_text = " ".join(navigation[int(number[1])]) if number else ""
         limit = 1450 if number else 750
         start = 0
@@ -74,7 +75,7 @@ def chunks(doc):
 
 def hybrid(question, sources, hits, budget=9000, extra="", limit=12):
     corpus = {}
-    for source in [*sources, *hits]:
+    for source in sources or hits:
         corpus.setdefault((source["title"], source["text"]), source)
     if not corpus:
         return []
@@ -87,6 +88,17 @@ def hybrid(question, sources, hits, budget=9000, extra="", limit=12):
         frequencies[key] = tokens
         df.update(tokens.keys())
     topic = query - set().union(*GROUPS)
+    # Match local abbreviations to their spelled-out names using the document itself.
+    for key in corpus:
+        for match in re.finditer(r"\(([A-Z]{2,8})\)",key[1]):
+            acronym = match[1].lower()
+            before = re.findall(r"[a-zA-Z]+",key[1][max(0,match.start()-120):match.start()])[-len(acronym):]
+            if "".join(w[0].lower() for w in before) != acronym:
+                continue
+            full = set(words(" ".join(before)))
+            if full and full <= query:
+                expanded.add(acronym)
+                topic.add(acronym)
     count = len(corpus)
     avg = max(1, sum(t.total() for t in frequencies.values()) / count)
     scores = {}
@@ -95,11 +107,12 @@ def hybrid(question, sources, hits, budget=9000, extra="", limit=12):
         headings = set(words(item.get("section","")))
         nav = set(words(item.get("navigation","")))
         score = 0
+        length_factor = 1.2*(.25+.75*tokens.total()/avg)
         for token in expanded:
             weight = 1 if token in query else 0.55
             freq = tokens[token]
             idf = math.log1p((count - df[token] + .5)/(df[token]+.5))
-            score += weight * idf * (freq*2.2/(freq+1.2*(.25+.75*tokens.total()/avg))
+            score += weight * idf * (freq*2.2/(freq+length_factor)
                                     + 2*(token in headings) + .8*(token in nav))
         if topic and not topic.intersection(tokens.keys() | headings | nav):
             score *= .18
@@ -115,8 +128,23 @@ def hybrid(question, sources, hits, budget=9000, extra="", limit=12):
     semantic = {}
     for rank, hit in enumerate(hits[:40],1):
         key = hit["title"], hit["text"]
+        if key not in corpus:
+            continue
         semantic[key] = hit.get("score")
         fused[key] += .65/(12+rank)
+    # Propagate a limited score to adjacent children of the same page. This keeps
+    # the continuation of a table or paragraph eligible without promoting other pages.
+    ordered_pages = defaultdict(list)
+    for key, item in corpus.items():
+        if item.get("document"):
+            ordered_pages[(item["document"],item["page"])].append(key)
+    for children in ordered_pages.values():
+        children.sort(key=lambda key: corpus[key].get("offset",0))
+        anchors = [fused[key] for key in children]
+        for index,key in enumerate(children):
+            nearby = [anchors[i] for i in (index-1,index+1) if 0 <= i < len(children)]
+            if nearby and max(nearby):
+                fused[key] = max(fused[key], .62*max(nearby))
     result = []
     seen = set()
     for key,_ in fused.most_common():

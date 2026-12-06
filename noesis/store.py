@@ -52,7 +52,7 @@ class Store:
     def list(self):
         with closing(self.connect()) as db:
             return [dict(row) for row in db.execute(
-                "SELECT id,question,mode,created,status FROM runs ORDER BY rowid DESC LIMIT 100")]
+                "SELECT id,question,mode,created,status,json_extract(result,'$.outcome') AS outcome FROM runs ORDER BY rowid DESC LIMIT 100")]
 
     def get(self, key):
         with closing(self.connect()) as db:

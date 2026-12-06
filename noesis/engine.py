@@ -1,7 +1,7 @@
 import asyncio
 import re
 import json
-from . import retrieval, citations, diagnostics
+from . import retrieval, citations, diagnostics, tables
 from typing import TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -40,6 +40,7 @@ class State(TypedDict, total=False):
     semantic_hits: list
     context: str
     mode: str
+    reviewer: str
     model: str
     sources: list
     evidence: list
@@ -92,6 +93,9 @@ def workflow(log):
                 budget=min(11000, (providers.context_size()-1600)*2), extra=s["plan"].get("search",""))
         else:
             evidence = rank(s["question"], s["sources"])
+        comparisons = tables.definitions(s["question"],s["sources"])
+        if comparisons:
+            evidence = [dict(item,id=i) for i,item in enumerate(comparisons+evidence,1)][:12]
         diagnostics.event("retrieval", evidence=evidence)
         if not evidence and s.get("context"):
             evidence = rank(s["context"], s["sources"])
@@ -160,13 +164,22 @@ def workflow(log):
                             "or limitations from the evidence. Avoid repeating the direct answer.",evidence,s["model"])
                         seen = {r.get("claim") for r in proposed if isinstance(r,dict)}
                         proposed.extend(r for r in details if isinstance(r,dict) and r.get("claim") not in seen)
+                    table = tables.classification(s["question"], evidence)
+                    if table:
+                        proposed = [table, *proposed]
+                    if not proposed:
+                        definitions = tables.definitions(s["question"],s["sources"])
+                        for item in evidence:
+                            if any(d["quote"] == item["quote"] and d["title"] == item["title"] for d in definitions):
+                                proposed.append({"id":item["id"],"quote":item["quote"],
+                                                 "claim":" ".join(item["quote"].split())})
                     cited, feedback = citations.verify(proposed, evidence)
                     diagnostics.event("citation_validation",accepted=cited,rejected=feedback)
-                    reviewed = await review.supported(s["model"], cited, evidence, feedback)
+                    reviewed = await review.supported(s.get("reviewer") or s["model"], cited, evidence, feedback)
                     if not proposed:
                         feedback.append({"reason":"No answer generated from the retrieved evidence"})
                     if reviewed and any(i.get("document") for i in evidence):
-                        judgment = await review.coverage(s["model"],s["question"],reviewed)
+                        judgment = await review.coverage(s.get("reviewer") or s["model"],s["question"],reviewed)
                         if judgment["verdict"] != "complete":
                             feedback.append({"reason":judgment["verdict"],"missing":judgment.get("missing","")[:320]})
                         if judgment["verdict"] == "irrelevant":

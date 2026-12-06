@@ -6,4 +6,6 @@ __pycache__/
 .env
 .data/
 *.db*
-
+diagnostics/
+before-preprocessing-v*.sqlite
+before-preprocessing-v*.working
