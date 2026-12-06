@@ -145,3 +145,11 @@ For questions of the form “Does X always require/need Y?”, the retriever loo
 - A five-minute Windows loopback run using six readers and one writer completed 8,184 history reads and 137 extractive research inquiries. The 95th-percentile history read took 23.5 ms. This workload measures the local API and storage. GPU saturation and overnight operation remain unmeasured.
 - A two-page Spanish scan exposed a second failure. The writer returned a bare number and the reviewer rejected it. The retry now requests a standalone sentence, and the reviewer compares meanings across languages. The rerun answered “The Alba mill wheel has 12 blades” with the OCR transcript on page 2. These clean scans do not establish accuracy on noisy or complex layouts.
 - The Python lockfile advisory check and production frontend advisory check reported no known vulnerabilities. Bandit reported no medium- or high-severity findings in the backend. An independent security review requires an external reviewer and remains open.
+
+### Stable upgrade rehearsal
+
+The Windows rehearsal runs the tagged v0.3.0 backend with the installed Python environment, creates a named workspace through its API, imports a two-page PDF, saves a research run and edits the report twice. It closes the old application and starts the candidate against a copy. The first rehearsal found a missing source-page button: old evidence records contained a title and quotation without a document ID.
+
+The reader now resolves an old citation only when its filename, page label and quotation match exactly one page in the same workspace. This leaves the original stored report intact. The rehearsal checks the original run, draft, earlier revision, edited HTML, isolation, repeated document import and pre-reprocessing backup. The optional Edge step opens the old inquiry and reads its cited page. Run `python scripts/check_upgrade.py --browser` from a built checkout with the v0.3.0 Git tag available. Windows CI runs the API rehearsal.
+
+The maintainer waived the external security review for v0.4.0. The release records internal checks, including parameterized workspace-scoped citation resolution, ambiguous-match regression coverage and a Bandit backend scan. Supported deployment is single-user on loopback. Docker remains optional.

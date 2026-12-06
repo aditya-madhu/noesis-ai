@@ -42,6 +42,22 @@ def example_pdf(texts=("Apples grow in orchards.", "The bicycle was stored insid
 
 
 class DocumentTests(unittest.TestCase):
+    def test_legacy_citation_requires_unique_matching_page(self):
+        from noesis.store import Store
+        with tempfile.TemporaryDirectory() as directory:
+            store = Store(directory)
+            run = store.create("Where is the bicycle?", "local")
+            evidence = {"title":"Notes.pdf · page 1", "id":1, "url":"", "quote":"in the garage"}
+            store.finish(run, "complete", {"evidence":[evidence]})
+            for doc, content, expected in (("a","in the orchard",None),
+                                          ("b","Stored in the garage.","b"),
+                                          ("c","Also in the garage.",None)):
+                with closing(store.connect()) as db, db:
+                    db.execute("INSERT INTO documents VALUES(?,?,?,?)",
+                               (doc,"Notes.pdf",1,json.dumps([{"label":"page 1","text":content}])))
+                actual = store.get(run)["result"]["evidence"][0]
+                self.assertEqual(actual.get("document"), expected)
+
     def test_pdf_import_and_research(self):
         content = base64.b64encode(example_pdf()).decode()
         with tempfile.TemporaryDirectory() as directory, TestClient(create_app(directory), base_url="http://localhost") as client:

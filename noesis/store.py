@@ -57,6 +57,22 @@ class Store:
     def get(self, key):
         with closing(self.connect()) as db:
             row = db.execute("SELECT * FROM runs WHERE id=?", (key,)).fetchone()
-        if row:
-            return dict(dict(row), events=json.loads(row["events"]), result=json.loads(row["result"]))
+            if row is None:
+                return None
+            result = json.loads(row["result"])
+            if row["mode"] == "local" and "outcome" not in result:
+                for item in result.get("evidence", []):
+                    name, separator, label = item.get("title", "").rpartition(" · ")
+                    if not separator or item.get("url") or item.get("document") or not item.get("quote"):
+                        continue
+                    # Old runs stored only a display title and quotation. Resolve
+                    # only a unique corroborating page within this workspace.
+                    matches = db.execute("""
+                        SELECT d.id, p.key + 1 AS number FROM documents AS d, json_each(d.pages) AS p
+                        WHERE d.name=? AND json_extract(p.value,'$.label')=?
+                          AND instr(json_extract(p.value,'$.text'), ?) > 0 LIMIT 2
+                    """, (name, label, item["quote"])).fetchall()
+                    if len(matches) == 1:
+                        item.update(document=matches[0]["id"], page=label, page_index=matches[0]["number"])
+        return dict(dict(row), events=json.loads(row["events"]), result=result)
 
