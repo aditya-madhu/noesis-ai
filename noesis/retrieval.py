@@ -85,6 +85,14 @@ def hybrid(question, sources, hits, budget=9000, extra="", limit=12):
     df = Counter()
     for key, item in corpus.items():
         tokens = Counter(words(item["text"]))
+        if "(OCR)" in (item.get("page") or ""):
+            # OCR can join all the words on a printed line. Recover query matches
+            # for ranking while keeping the original transcript for quotation.
+            joined = [word for word in tokens if len(word) >= 10]
+            matches = {word for word in query if len(word) >= 4 and word not in tokens
+                       and any(word in line for line in joined)}
+            if len(matches | (query & tokens.keys())) >= 2:
+                tokens.update(matches)
         frequencies[key] = tokens
         df.update(tokens.keys())
     topic = query - set().union(*GROUPS)

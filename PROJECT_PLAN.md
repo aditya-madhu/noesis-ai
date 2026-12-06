@@ -153,3 +153,9 @@ The Windows rehearsal runs the tagged v0.3.0 backend with the installed Python e
 The reader now resolves an old citation only when its filename, page label and quotation match exactly one page in the same workspace. This leaves the original stored report intact. The rehearsal checks the original run, draft, earlier revision, edited HTML, isolation, repeated document import and pre-reprocessing backup. The optional Edge step opens the old inquiry and reads its cited page. Run `python scripts/check_upgrade.py --browser` from a built checkout with the v0.3.0 Git tag available. Windows CI runs the API rehearsal.
 
 The maintainer waived the external security review for v0.4.0. The release records internal checks, including parameterized workspace-scoped citation resolution, ambiguous-match regression coverage and a Bandit backend scan. Supported deployment is single-user on loopback. Docker remains optional.
+
+### Degraded scan regression
+
+A synthetic three-page PDF covers skew with blur, a faded noisy photocopy, and an upside-down page, all JPEG-compressed. OCR preserved the three quantities but joined words. With semantic search off, lexical search missed the correct first page for all three questions. The retriever now recognizes multiple matching query terms in joined OCR words while preserving the cited source text. All three first-page checks passed after the fix. In Edge with local Qwen3 4B Instruct, the answers were 37 tiles (page 1), 82 meters (page 2), and 46 boxes (page 3). Each source page opened. Run `python scripts/check_degraded_scans.py` to repeat the import and ranking checks. The corpus uses printed English text.
+
+The optional NVIDIA endurance benchmark runs repeated local model-backed inquiries in a temporary workspace. Use `python scripts/check_gpu_soak.py results.jsonl` for eight hours, or append `--summary` to score a saved log. The benchmark uses the NVIDIA driver utility and local Ollama.
