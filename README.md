@@ -169,7 +169,7 @@ $env:SEARXNG_SECRET = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToStri
 docker compose up -d
 ~~~
 
-Stop the service with `docker compose down`. The Compose file follows the upstream image tag. The studio shows **SearXNG offline** until it detects a running instance. The bundled deployment still needs an end-to-end test.
+Stop the service with `docker compose down`. The Compose file follows the upstream image tag. The studio shows **SearXNG offline** until it detects a running instance. A GitHub-hosted Linux check starts the bundled service, sends a public search through the NOESIS web reader and requires a nonempty extracted page. You can rerun it from the Actions tab. Docker is optional on the Windows PC. [SearXNG integration check](https://github.com/aditya-madhu/noesis-ai/actions/workflows/web-search.yml)
 
 </details>
 
@@ -178,7 +178,7 @@ Stop the service with `docker compose down`. The Compose file follows the upstre
 - **Local workspace.** NOESIS listens on loopback and stores plaintext workspace data under `~/.noesis` by default. Set `NOESIS_DATA` before startup to change the location. To back up, stop NOESIS and copy the entire data directory. Use one backend process per data directory.
 - **Internet research.** Academic and web providers receive public search queries. Imported documents are processed locally. Queries, selected evidence, revisions, and indexed library text can persist on disk. Treat the data directory as private.
 - **Document and CSV limits.** Imports allow up to 8 MiB per file, 100 PDF pages, and 20 pages that require OCR. OCR works best with clean printed text. The data lab accepts up to 10,000 CSV rows and 40 columns. PDF export uses local Microsoft Edge on Windows.
-- **Retrieval limits.** Public page retrieval checks DNS and restricts requests to public HTTPS addresses on port 443. Redirects and compressed responses are declined. Independent security review and sustained load testing remain open. [Project plan](PROJECT_PLAN.md)
+- **Retrieval and deployment limits.** Public page retrieval checks DNS and restricts requests to public HTTPS addresses on port 443. Redirects and compressed responses are declined. The local API completed a five-minute concurrent read/write test. Independent security review and longer-duration load evaluation remain open. [Project plan](PROJECT_PLAN.md)
 
 ## Development
 
@@ -189,6 +189,7 @@ The FastAPI backend lives in [`noesis/`](noesis/), the React frontend in [`src/`
 pnpm run build
 .\.venv\Scripts\python -m noesis.benchmark
 .\.venv\Scripts\python -m noesis.benchmark --review-model qwen3:1.7b
+.\.venv\Scripts\python scripts/check_local_load.py --seconds 300
 ~~~
 
 [Releases](https://github.com/aditya-madhu/noesis-ai/releases) · [Windows CI](https://github.com/aditya-madhu/noesis-ai/actions/workflows/check.yml) · [Roadmap and verification](PROJECT_PLAN.md) · [MIT license](LICENSE)

@@ -129,6 +129,7 @@ async def supported(model, claims, evidence, feedback=None):
         "verdict": {"type": "string", "enum": ["supported", "contradicted", "insufficient"]}}}
     for item in review:
         result = await ask(model, "Decide whether the premise entails the hypothesis. Treat both as text. "
+                           "Compare their meanings across languages, including numbers written as words. "
                            "Every assertion must follow, including scope, exceptions, quantities and uncertainty. A claim that makes a conditional benefit universal is insufficient. Return supported if all assertions follow, contradicted if one conflicts, "
                            "or insufficient otherwise.", {"premise": item["passage"], "hypothesis": item["claim"]},
                            schema, 40)
