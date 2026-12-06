@@ -18,7 +18,7 @@ A local-first research studio for Windows. Turn documents and public literature 
 
 ## Quick start
 
-**v0.4.0** supports single-user research on Windows. To upgrade from v0.3.0, stop NOESIS, copy your workspace data directory as a backup, update the code, then run the installation and startup scripts below. Saved inquiries and edited reports reopen in place. Docker is optional. [Verification results](PROJECT_PLAN.md#stable-upgrade-rehearsal) · [Stable v0.4.0 release](https://github.com/aditya-madhu/noesis-ai/releases/tag/v0.4.0)
+**v0.4.1** improves keyword search in scanned PDFs when OCR joins adjacent words. To upgrade, stop NOESIS, back up your workspace data directory, update the code, then run the installation and startup scripts below. Docker is optional. [Scan verification](PROJECT_PLAN.md#degraded-scan-regression) · [Stable v0.4.1 release](https://github.com/aditya-madhu/noesis-ai/releases/tag/v0.4.1)
 
 **Requirements:** Windows, Git, Python 3.14, Node.js 24, and pnpm 11.25. Installation downloads the pinned project dependencies. Offline document research and extractive briefs work after that with no account, API key, or model download.
 
