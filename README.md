@@ -33,6 +33,20 @@ Open [http://127.0.0.1:8765](http://127.0.0.1:8765). Choose **Local documents**,
 
 Later launches only need `.\scripts\start.ps1`. Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop the server.
 
+### If startup asks you to run install.ps1 again
+
+The launcher checks for both the Python interpreter and the built web interface. From the repository root, run these PowerShell checks.
+
+~~~powershell
+Test-Path .\.venv\Scripts\python.exe
+Test-Path .\dist\index.html
+Get-Command python, node, pnpm.cmd
+~~~
+
+If the first check returns `False`, check the Python environment creation step. If only the second returns `False`, look for a failed pnpm install or frontend build. If a command is missing, install the prerequisite listed above and reopen PowerShell.
+
+Run `.\scripts\install.ps1` again and check the first failure it reports. Once the installation succeeds, run `.\scripts\start.ps1` and keep that window open while using the app.
+
 ## Research modes
 
 | Mode | What it does | What it needs |
